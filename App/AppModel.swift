@@ -11,6 +11,15 @@ struct PendingApproval: Identifiable, Equatable {
     let summary: String
     /// Diff or file preview shown under the summary.
     var detail: String? = nil
+    /// What "Always" adds for the rest of the chat; nil when the call is too broad to repeat unasked.
+    var rule: ApprovalRule? = nil
+
+    /// The rule "Always" offers. Edits and writes always have one, also in demo mode where no call exists.
+    var alwaysRule: ApprovalRule? {
+        if let rule { return rule }
+        if summary.hasPrefix("edit ") || summary.hasPrefix("write ") { return ApprovalRule(kind: .edits, value: "") }
+        return nil
+    }
 }
 
 struct ShareItem: Identifiable {
@@ -128,6 +137,10 @@ final class AppModel {
     @ObservationIgnored var runTask: Task<Void, Never>?
     @ObservationIgnored var approvalContinuation: CheckedContinuation<ApprovalDecision, Never>?
     @ObservationIgnored var alwaysAllow = false
+    /// "Always" answers per chat: each covers one command, the project's edits, a host or a connector tool.
+    @ObservationIgnored var approvalRules: [UUID: [ApprovalRule]] = [:]
+    /// Messages sent while a run is going. The agent picks them up after its current step.
+    @ObservationIgnored var queuedMessages: [ChatMessage] = []
     @ObservationIgnored var connection: SSHConnection?
     @ObservationIgnored var connectionHostID: UUID?
     @ObservationIgnored var assistantItemID: UUID?
@@ -170,6 +183,14 @@ final class AppModel {
         hosts = storage.loadHosts()
         settings = storage.loadSettings()
         connectors = storage.loadConnectors()
+
+        // 0.6 makes Graphite the default: a theme still on the old default moves over once, and can go back.
+        let adopted = "theme.graphite.adopted"
+        if settings.themeID == Theme.desktop.id, isDemo || !UserDefaults.standard.bool(forKey: adopted) {
+            settings.themeID = Theme.graphite.id
+            if !isDemo { storage.saveSettings(settings) }
+        }
+        if !isDemo { UserDefaults.standard.set(true, forKey: adopted) }
 
         if isDemo {
             loadDemo(withApproval: arguments.contains("-demoApproval"), home: arguments.contains("-demoHome"))
@@ -286,7 +307,7 @@ final class AppModel {
         return directory.split(separator: "/").last.map { String($0) } ?? directory
     }
 
-    /// The environment and folder chip: `This iPhone`, `web1`, `web1 · app`.
+    /// The environment and folder: `This iPhone`, `web1`, `web1 · app`.
     var placeName: String {
         guard let host = activeHost else { return "This iPhone" }
         guard let directory = host.workingDirectory, !directory.isEmpty else { return host.name }
@@ -303,8 +324,10 @@ final class AppModel {
 
     var placeholder: String {
         if let setup { return setup.placeholder }
-        if pendingApproval != nil { return "y / n / a" }
-        if isRunning { return "Working… ■ stops it" }
+        if pendingApproval != nil {
+            return palette.monospaced ? "y / n / a, or say what to do instead" : "Or tell it what to do instead…"
+        }
+        if isRunning { return palette.monospaced ? "queue a message · ■ stops" : "Queue a follow-up…" }
         return palette.monospaced ? "message, /command or !shell" : "Describe a task or ask a question"
     }
 
@@ -357,7 +380,11 @@ final class AppModel {
             case "y", "yes": resolveApproval(.allow)
             case "a", "always": allowAlways()
             case "n", "no": resolveApproval(.deny)
-            default: break
+            case "": break
+            default:
+                // Anything else declines the call and tells the model what to do instead.
+                append(.user, trimmed)
+                resolveApproval(.redirect(trimmed))
             }
             return
         }
