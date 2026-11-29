@@ -31,11 +31,14 @@ public struct ChatRequest: Sendable {
     public var format: APIFormat
     /// Anthropic format only: the answer's token limit.
     public var maxTokens: Int
+    /// Marks the system prompt, tools and latest turn as cacheable where the provider supports it
+    /// (Anthropic, and Claude models through OpenRouter), so each step of a long run re-reads them cheaply.
+    public var promptCaching: Bool
 
     public init(baseURL: String, apiKey: String, model: String, messages: [ChatMessage], tools: [ToolSpec] = [],
                 authScheme: AuthScheme = .bearer, headers: [HTTPHeader] = [], effort: Effort? = nil,
                 idleTimeout: Double = Profile.defaultIdleTimeout, format: APIFormat = .openAI,
-                maxTokens: Int = Profile.defaultMaxTokens) {
+                maxTokens: Int = Profile.defaultMaxTokens, promptCaching: Bool = false) {
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.model = model
@@ -47,6 +50,7 @@ public struct ChatRequest: Sendable {
         self.idleTimeout = idleTimeout
         self.format = format
         self.maxTokens = maxTokens
+        self.promptCaching = promptCaching
     }
 }
 
@@ -131,6 +135,25 @@ public struct OpenAIClient: ChatStreaming {
         return host == "openrouter.ai" || host.hasSuffix(".openrouter.ai")
     }
 
+    /// Claude models, which take Anthropic-style `cache_control` markers through OpenRouter.
+    static func isClaude(_ model: String) -> Bool {
+        let model = model.lowercased()
+        return model.contains("claude") || model.hasPrefix("anthropic/")
+    }
+
+    /// Turns a message's text into a content part carrying a cache breakpoint.
+    static func markCache(_ message: inout [String: Any]) {
+        let marker = ["type": "ephemeral"]
+        if let text = message["content"] as? String {
+            guard !text.isEmpty else { return }
+            message["content"] = [["type": "text", "text": text, "cache_control": marker] as [String: Any]]
+        } else if var parts = message["content"] as? [[String: Any]],
+                  let last = parts.lastIndex(where: { $0["type"] as? String == "text" }) {
+            parts[last]["cache_control"] = marker
+            message["content"] = parts
+        }
+    }
+
     static func encodeMessage(_ message: ChatMessage) -> [String: Any] {
         var object: [String: Any] = ["role": message.role.rawValue, "content": message.content]
         if let images = message.images, !images.isEmpty {
@@ -151,11 +174,17 @@ public struct OpenAIClient: ChatStreaming {
     }
 
     static func body(for request: ChatRequest) throws -> Data {
+        var encoded = request.messages.map(encodeMessage)
+        if request.promptCaching, isOpenRouter(request.baseURL), isClaude(request.model) {
+            // Two breakpoints: the system prompt, and the newest user turn so the next step re-reads the run.
+            if let system = encoded.firstIndex(where: { $0["role"] as? String == "system" }) { markCache(&encoded[system]) }
+            if let user = encoded.lastIndex(where: { $0["role"] as? String == "user" }) { markCache(&encoded[user]) }
+        }
         var object: [String: Any] = [
             "model": request.model,
             "stream": true,
             "stream_options": ["include_usage": true],
-            "messages": request.messages.map(encodeMessage),
+            "messages": encoded,
         ]
         if let effort = request.effort {
             if isOpenRouter(request.baseURL) {
