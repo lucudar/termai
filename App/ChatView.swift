@@ -3,7 +3,8 @@ import SwiftUI
 import TermCore
 import UIKit
 
-/// The Chat tab: a new chat or the transcript, the composer floating over it, chats and new chat on top.
+/// The Chat tab: a new chat or the transcript, the composer floating over it, the chat and its place in
+/// the header (a menu to switch environment and folder), chats and new chat on the right.
 struct ChatScreen: View {
     @Environment(AppModel.self) var model
     @FocusState var inputFocused: Bool
@@ -12,6 +13,7 @@ struct ChatScreen: View {
     var body: some View {
         @Bindable var model = model
         let palette = model.palette
+        let title = model.showsHome ? "New chat" : model.session.title
 
         NavigationStack {
             Group {
@@ -26,9 +28,12 @@ struct ChatScreen: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Composer(inputFocused: $inputFocused)
             }
-            .navigationTitle(model.showsHome ? "" : model.session.title)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    PlaceHeader(title: title, palette: palette)
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         inputFocused = false
@@ -52,6 +57,47 @@ struct ChatScreen: View {
             model.addPhotos(photoItems)
             photoItems = []
         }
+    }
+}
+
+/// The chat title over where it runs, `web1 · app`. Tapping it switches environment or folder.
+private struct PlaceHeader: View {
+    @Environment(AppModel.self) private var model
+    let title: String
+    let palette: Palette
+
+    var body: some View {
+        Menu {
+            EnvironmentMenuContent()
+            if model.activeHost != nil {
+                Divider()
+                FolderMenuContent()
+            }
+        } label: {
+            VStack(spacing: 1) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold, design: palette.monospaced ? .monospaced : .default))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Image(systemName: model.activeHost == nil ? "iphone" : "server.rack")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(model.placeName)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(palette.dim)
+            }
+            .frame(maxWidth: 230)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), in \(model.placeName)")
+        .accessibilityHint("Switches environment and folder")
     }
 }
 
@@ -82,7 +128,7 @@ private struct TranscriptView: View {
                         if model.isRunning, model.pendingApproval == nil, !TranscriptLayout.hasLive(rows) {
                             WorkingLine(palette: palette)
                         } else if !model.isRunning, let usage = model.usageLine {
-                            Text(usage).font(palette.small).foregroundStyle(palette.dim)
+                            Text(usage).font(palette.small).foregroundStyle(palette.faint).monospacedDigit()
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
@@ -196,7 +242,8 @@ extension TranscriptItem {
 }
 
 /// A turn's work under one line: a spinner and what it is doing while it runs, a summary once done.
-/// Tap it to unfold every step; the plan stays in view either way.
+/// Tap it to unfold every step; the plan stays in view either way. Terminal themes keep it on a card;
+/// the others set it straight on the background, as part of the answer.
 private struct ActivityView: View {
     let group: ActivityGroup
     let palette: Palette
@@ -208,19 +255,19 @@ private struct ActivityView: View {
             Button(action: toggle) {
                 HStack(spacing: 8) {
                     if group.live {
-                        ProgressView().controlSize(.small).tint(palette.accent)
+                        ProgressView().controlSize(.small).tint(palette.dim)
                     } else {
                         Image(systemName: group.failures > 0 ? "exclamationmark.circle" : "checkmark.circle")
-                            .foregroundStyle(group.failures > 0 ? palette.error : palette.success)
+                            .foregroundStyle(group.failures > 0 ? palette.error : palette.faint)
                     }
-                    Text(title).foregroundStyle(palette.text.opacity(0.9))
+                    Text(title).foregroundStyle(palette.dim)
                     if group.failures > 0 {
                         Text("· \(group.failures) failed").foregroundStyle(palette.error)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(palette.dim)
+                        .foregroundStyle(palette.faint)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
                 .font(palette.small)
@@ -237,25 +284,28 @@ private struct ActivityView: View {
                 }
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(palette.dim.opacity(0.25)).frame(width: 1.5)
+                    Rectangle().fill(palette.faint.opacity(0.4)).frame(width: 1.5)
                 }
             } else {
                 if group.live, let line = liveLine {
                     Text(line)
                         .font(palette.monoSmall)
-                        .foregroundStyle(palette.dim)
+                        .foregroundStyle(palette.faint)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .padding(.leading, 24)
                 }
                 if let plan = group.plan {
                     PlanCard(item: plan, live: group.live, palette: palette)
+                        .padding(.leading, palette.monospaced ? 0 : 24)
                 }
             }
         }
-        .padding(12)
+        .padding(.vertical, palette.monospaced ? 12 : 2)
+        .padding(.horizontal, palette.monospaced ? 12 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.code.opacity(0.6),
-                    in: RoundedRectangle(cornerRadius: palette.monospaced ? 6 : 16, style: .continuous))
+        .background(palette.monospaced ? palette.code.opacity(0.6) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     private var title: String {
@@ -278,7 +328,8 @@ private struct ActivityView: View {
     }
 }
 
-/// The agent's plan for a long task: finished steps ticked off, the current one highlighted.
+/// The agent's plan for a long task: finished steps quiet with a tick, the current one in full weight with
+/// an accent dot, the rest waiting. No strike-through: colour and weight already say it.
 struct PlanCard: View {
     let item: TranscriptItem
     let live: Bool
@@ -287,22 +338,21 @@ struct PlanCard: View {
     var body: some View {
         let steps = Plan.parse(item.text)
         let done = steps.filter { $0.status == .completed }.count
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "checklist").foregroundStyle(palette.accent)
-                Text("Plan").foregroundStyle(palette.text)
-                Text(verbatim: "\(done)/\(steps.count)").foregroundStyle(palette.dim)
+                Text("Plan").foregroundStyle(palette.dim)
+                Text(verbatim: "\(done)/\(steps.count)").foregroundStyle(palette.faint).monospacedDigit()
             }
             .font(palette.small.weight(.semibold))
             ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: symbol(step.status))
-                        .font(.system(size: 13))
+                        .font(.system(size: step.status == .inProgress ? 7 : 11, weight: .semibold))
                         .foregroundStyle(color(step.status))
+                        .frame(width: 14)
                         .symbolEffect(.pulse, isActive: live && step.status == .inProgress)
                     Text(step.step)
-                        .foregroundStyle(step.status == .completed ? palette.dim : palette.text)
-                        .strikethrough(step.status == .completed, color: palette.dim)
+                        .foregroundStyle(textColor(step.status))
                         .fontWeight(step.status == .inProgress ? .semibold : .regular)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -310,20 +360,30 @@ struct PlanCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Plan, \(done) of \(steps.count) done")
     }
 
     private func symbol(_ status: PlanStep.Status) -> String {
         switch status {
-        case .completed: return "checkmark.circle.fill"
-        case .inProgress: return "circle.inset.filled"
+        case .completed: return "checkmark"
+        case .inProgress: return "circle.fill"
         case .pending: return "circle"
         }
     }
 
     private func color(_ status: PlanStep.Status) -> Color {
         switch status {
-        case .completed: return palette.success
+        case .completed: return palette.faint
         case .inProgress: return palette.accent
+        case .pending: return palette.faint
+        }
+    }
+
+    private func textColor(_ status: PlanStep.Status) -> Color {
+        switch status {
+        case .completed: return palette.faint
+        case .inProgress: return palette.text
         case .pending: return palette.dim
         }
     }
@@ -338,7 +398,7 @@ private struct WorkingLine: View {
             Text("▍").font(palette.font).foregroundStyle(palette.accent)
         } else {
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small).tint(palette.accent)
+                ProgressView().controlSize(.small).tint(palette.dim)
                 Text("Working…").font(palette.small).foregroundStyle(palette.dim)
             }
         }
@@ -359,15 +419,14 @@ private struct ItemView: View {
                 }
                 .font(palette.bold)
             } else {
-                // The desktop look: the prompt in a bubble on the right.
+                // The prompt in a neutral bubble on the right; the accent stays for actions.
                 Text(item.text)
                     .font(palette.font)
                     .foregroundStyle(palette.text)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(palette.code, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .background(palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.leading, 36)
             }
@@ -495,7 +554,7 @@ private struct ThinkingBlock: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("✻").foregroundStyle(palette.accent)
+                    Text("✻").foregroundStyle(palette.faint)
                     Text(expanded ? "thinking ▾" : "thinking ▸").foregroundStyle(palette.dim)
                 }
                 if !shown.isEmpty {

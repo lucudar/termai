@@ -2,7 +2,8 @@ import SwiftUI
 import TermCore
 import UIKit
 
-/// The input card with its + menu, model menu and send button, and two chips under it, on Liquid Glass.
+/// The input card with its + menu, permissions and context, model menu and send button, on Liquid Glass.
+/// The place (environment and folder) moved to the chat header in 0.6.
 struct Composer: View {
     @Environment(AppModel.self) var model
     var inputFocused: FocusState<Bool>.Binding
@@ -29,9 +30,9 @@ struct Composer: View {
                     }
                     Group {
                         if model.inputIsSecret {
-                            SecureField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.dim))
+                            SecureField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.faint))
                         } else {
-                            TextField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.dim), axis: .vertical)
+                            TextField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.faint), axis: .vertical)
                                 .lineLimit(1...8)
                         }
                     }
@@ -44,7 +45,7 @@ struct Composer: View {
                     .focused(inputFocused)
                     .onSubmit(send)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         PlusMenu(palette: palette)
                         if inputFocused.wrappedValue {
                             Button {
@@ -53,14 +54,15 @@ struct Composer: View {
                                 Image(systemName: "keyboard.chevron.compact.down")
                                     .font(.system(size: 15, weight: .medium))
                                     .foregroundStyle(palette.dim)
-                                    .frame(width: 34, height: 34)
+                                    .frame(width: 30, height: 34)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Hide keyboard")
                         }
-                        Spacer(minLength: 6)
                         ModelMenu(palette: palette)
+                        Spacer(minLength: 4)
+                        AgentChip(palette: palette)
                         SendButton(palette: palette, send: send)
                     }
                 }
@@ -68,12 +70,6 @@ struct Composer: View {
                 .padding(.top, 14)
                 .padding(.bottom, 10)
                 .liquidGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-
-                HStack(spacing: 8) {
-                    PlaceChip(palette: palette)
-                    Spacer(minLength: 8)
-                    AgentChip(palette: palette)
-                }
             }
         }
         .animation(.spring(duration: 0.3), value: model.pendingApproval)
@@ -90,7 +86,7 @@ struct Composer: View {
     }
 }
 
-/// A chip under the input card: a small glass capsule.
+/// A chip on its own over content: a small glass capsule.
 struct ChipLabel: View {
     let title: String
     let symbol: String?
@@ -218,8 +214,8 @@ private struct ModelMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Text(model.activeModelShortName).foregroundStyle(palette.text)
-                Text(model.effort?.title ?? "Auto").foregroundStyle(palette.dim)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.dim)
+                Text(model.effort?.title ?? "Auto").foregroundStyle(palette.faint)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.faint)
             }
             .font(palette.chip)
             .lineLimit(1)
@@ -227,7 +223,7 @@ private struct ModelMenu: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(palette.text.opacity(0.06), in: Capsule())
-            .frame(maxWidth: 230, alignment: .trailing)
+            .frame(maxWidth: 190, alignment: .leading)
         }
         // A plain label: iOS 26 would otherwise draw its own tinted capsule around every menu.
         .menuStyle(.button)
@@ -248,28 +244,30 @@ private struct ModelMenu: View {
     }
 }
 
+/// Send, or stop while a run is going and nothing is typed. Typing during a run queues the message.
 private struct SendButton: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
     let send: () -> Void
 
     var body: some View {
-        let running = model.isRunning && model.pendingApproval == nil
         let ready = !model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty
+        let stops = model.isRunning && model.pendingApproval == nil && !ready
         Button {
-            if running {
+            if stops {
                 model.cancel()
             } else {
                 send()
             }
         } label: {
-            Image(systemName: running ? "stop.fill" : "arrow.up")
+            Image(systemName: stops ? "stop.fill" : "arrow.up")
                 .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(stops || ready ? palette.onAccent : palette.text.opacity(0.6))
                 .frame(width: 22, height: 22)
         }
-        .roundProminent(running ? palette.error : (ready ? palette.accent : palette.dim.opacity(0.6)))
+        .roundProminent(stops ? palette.error : (ready ? palette.accent : palette.text.opacity(0.12)))
         .animation(.easeOut(duration: 0.15), value: ready)
-        .accessibilityLabel(running ? "Stop" : "Send")
+        .accessibilityLabel(stops ? "Stop" : (model.isRunning ? "Queue" : "Send"))
     }
 }
 
@@ -359,31 +357,8 @@ private struct NoticeLine: View {
     }
 }
 
-// MARK: Chips under the box
-
-/// Where the agent works: This iPhone, or an SSH environment and its folder, both from one menu.
-private struct PlaceChip: View {
-    @Environment(AppModel.self) private var model
-    let palette: Palette
-
-    var body: some View {
-        Menu {
-            EnvironmentMenuContent()
-            if model.activeHost != nil {
-                Divider()
-                FolderMenuContent()
-            }
-        } label: {
-            ChipLabel(title: model.placeName, symbol: model.activeHost == nil ? "iphone" : "server.rack",
-                      color: palette.text.opacity(0.85), palette: palette)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Environment and folder")
-    }
-}
-
-/// How freely the agent acts and how full its context window is, in one chip. The menu also compacts.
+/// How freely the agent acts and how full its context window is, compact inside the card. The menu
+/// switches permissions and compacts the session.
 private struct AgentChip: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
@@ -391,8 +366,7 @@ private struct AgentChip: View {
     var body: some View {
         let bypass = model.settings.approvalMode == .auto
         let fraction = model.contextFraction
-        let ring = fraction >= 0.85 ? palette.error : palette.accent
-        let color = bypass ? palette.accent : palette.text.opacity(0.85)
+        let ring = fraction >= 0.85 ? palette.error : palette.dim
         Menu {
             Section("Permissions") {
                 Button {
@@ -425,29 +399,31 @@ private struct AgentChip: View {
                 Text(verbatim: "Context window: \(model.contextSummary) (\(model.contextPercent)%)")
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: bypass ? "bolt.shield" : "hand.raised")
                     .font(.system(size: 12, weight: .medium))
-                Text(bypass ? "Bypass" : "Ask first").lineLimit(1)
+                    .foregroundStyle(bypass ? palette.error : palette.dim)
                 ZStack {
-                    Circle().stroke(palette.dim.opacity(0.35), lineWidth: 2)
+                    Circle().stroke(palette.faint.opacity(0.5), lineWidth: 2)
                     Circle()
                         .trim(from: 0, to: CGFloat(fraction))
                         .stroke(ring, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
-                .frame(width: 13, height: 13)
-                Text(verbatim: "\(model.contextPercent)%").foregroundStyle(palette.dim)
+                .frame(width: 12, height: 12)
+                Text(verbatim: "\(model.contextPercent)%")
+                    .foregroundStyle(palette.faint)
+                    .monospacedDigit()
             }
-            .font(palette.chip)
-            .foregroundStyle(color)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .liquidGlass(in: Capsule(), interactive: true)
+            .font(.system(size: 12))
+            .padding(.horizontal, 6)
+            .frame(height: 34)
+            .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel("Permissions and context window")
+        .accessibilityLabel(bypass ? "Bypassing permissions, context \(model.contextPercent)%"
+                                   : "Asking before acting, context \(model.contextPercent)%")
     }
 }
 
@@ -479,50 +455,90 @@ private struct SuggestionList: View {
     }
 }
 
+/// The question, what exactly would happen, one accent action and a neutral Deny. "Always" is a quiet line
+/// under them that names what it covers. Typing in the composer declines with a note instead.
 private struct ApprovalBar: View {
     @Environment(AppModel.self) private var model
     let approval: PendingApproval
     let palette: Palette
 
+    private var isEdit: Bool { approval.summary.hasPrefix("edit ") }
+    private var isWrite: Bool { approval.summary.hasPrefix("write ") }
+    private var isConnector: Bool { approval.summary.contains(" \u{00B7} ") }
+
     private var question: String {
-        if approval.summary.hasPrefix("edit ") { return "Apply this edit?" }
-        if approval.summary.hasPrefix("write ") { return "Write this file?" }
-        if approval.summary.contains(" \u{00B7} ") { return "Use this connector tool?" }
-        return "Run this?"
+        if isEdit { return "Apply this edit?" }
+        if isWrite { return "Write this file?" }
+        if isConnector { return "Use this connector tool?" }
+        return "Run this command?"
+    }
+
+    private var action: String {
+        if isEdit { return "Apply" }
+        if isWrite { return "Write" }
+        if isConnector { return "Allow" }
+        return "Run"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(question, systemImage: "exclamationmark.shield")
-                .font(palette.small.weight(.semibold))
-                .foregroundStyle(palette.accent)
-            Text(approval.summary).font(palette.monoSmall).foregroundStyle(palette.text).lineLimit(6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(question)
+                    .font(palette.bold)
+                    .foregroundStyle(palette.text)
+                Text(approval.summary)
+                    .font(palette.monoSmall)
+                    .foregroundStyle(palette.dim)
+                    .lineLimit(4)
+                    .textSelection(.enabled)
+            }
             if let detail = approval.detail, !detail.isEmpty {
                 DiffText(text: detail, palette: palette)
                     .lineLimit(12)
-                    .padding(8)
+                    .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.code.opacity(0.8), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(palette.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             HStack(spacing: 8) {
-                choice(palette.monospaced ? "[y] yes" : "Allow", palette.success, prominent: true) { model.resolveApproval(.allow) }
-                choice(palette.monospaced ? "[n] no" : "Deny", palette.error, prominent: false) { model.resolveApproval(.deny) }
-                choice(palette.monospaced ? "[a] always" : "Always", palette.text, prominent: false) { model.allowAlways() }
+                Button {
+                    model.resolveApproval(.allow)
+                } label: {
+                    Text(palette.monospaced ? "[y] \(action.lowercased())" : action)
+                        .font(palette.small.weight(.semibold))
+                        .foregroundStyle(palette.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                }
+                .glassButton(prominent: true)
+                .tint(palette.accent)
+                .layoutPriority(1)
+
+                Button {
+                    model.resolveApproval(.deny)
+                } label: {
+                    Text(palette.monospaced ? "[n] deny" : "Deny")
+                        .font(palette.small.weight(.semibold))
+                        .foregroundStyle(palette.text)
+                        .frame(maxWidth: 120, minHeight: 28)
+                }
+                .glassButton()
+            }
+            if let rule = approval.alwaysRule {
+                Button {
+                    model.allowAlways()
+                } label: {
+                    Text(palette.monospaced ? "[a] \(rule.title.lowercased())" : rule.title)
+                        .font(palette.small)
+                        .foregroundStyle(palette.dim)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: palette.accent.opacity(0.12))
-    }
-
-    private func choice(_ label: String, _ color: Color, prominent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(palette.small.weight(.semibold))
-                .foregroundStyle(prominent ? Color.white : color)
-                .frame(maxWidth: .infinity, minHeight: 26)
-        }
-        .glassButton(prominent: prominent)
-        .tint(prominent ? color : nil)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

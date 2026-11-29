@@ -30,13 +30,21 @@ struct Palette {
     var background: Color { Color(hex: theme.background) }
     var text: Color { Color(hex: theme.text) }
     var dim: Color { Color(hex: theme.dim) }
+    /// The third text level: timestamps, finished plan steps, hints.
+    var faint: Color { theme.faint.map { Color(hex: $0) } ?? dim.opacity(0.7) }
     var accent: Color { Color(hex: theme.accent) }
+    /// Text and icons on an accent fill.
+    var onAccent: Color { theme.isDark ? background : .white }
     var error: Color { Color(hex: theme.error) }
     var success: Color { Color(hex: theme.success) }
     var code: Color { Color(hex: theme.codeBackground) }
     var sidebar: Color { Color(hex: theme.sidebar ?? theme.codeBackground) }
+    /// A neutral raised surface for prompts and starter chips: a tone off the background, no accent tint.
+    var surface: Color { text.opacity(theme.isDark ? 0.08 : 0.06) }
+    /// Soft accent light behind the chat.
+    var ambient: Bool { theme.ambient }
 
-    /// Terminal themes are monospaced throughout; the desktop theme only for code and tool output.
+    /// Terminal themes are monospaced throughout; the others only for code and tool output.
     var monospaced: Bool { theme.monospacedUI }
     private var design: Font.Design { monospaced ? .monospaced : .default }
 
@@ -50,4 +58,6 @@ struct Palette {
     var chip: Font { .system(size: 13, design: design) }
     var title: Font { monospaced ? bold : .system(size: 16, weight: .semibold) }
     var greeting: Font { monospaced ? .system(size: 24, weight: .semibold, design: .monospaced) : .system(size: 30, design: .serif) }
+    /// The place on a new chat, `web1:~/app`, set like a prompt.
+    var prompt: Font { .system(size: 26, weight: .semibold, design: .monospaced) }
 }

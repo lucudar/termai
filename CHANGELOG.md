@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0
+
+- **Graphite**, the new default theme: cool graphite with an ice-cyan accent kept for the main action, flat background, neutral prompt bubbles. **Frost** is its light twin. A theme still on Desktop Dark moves to Graphite once; Settings switches back.
+- **Header**: the chat title with where it runs under it (`web1 · app`). Tap it to switch environment or folder. The chips row under the composer is gone; permissions and the context ring sit inside the composer.
+- **New chat**: the place set like a prompt (`web1:~/app`), three first prompts that fit it (project, server or iPhone), and the latest chats.
+- **Approvals**: one accent action (Apply, Run, Write, Allow) and a neutral Deny. *Always* now covers only what it names: one command (`git status`, not `git push`; chained and privileged commands never), edits in the project folder, one web host or one connector tool, for the rest of the chat. Typing in the composer during an approval declines and tells the agent what to do instead; the rest of that tool round is skipped.
+- **Queue**: send while the agent works. The message joins after the current step, or keeps the run going when it would stop. Stop shows only while nothing is typed.
+- **Retries**: rate limits, overloaded gateways (429, 5xx, 529) and dropped connections are retried after 1, 3, 8 and 15 seconds, when nothing had arrived yet; the transcript says so.
+- **Prompt caching** for Anthropic and Claude through OpenRouter: the system prompt, tools and history are marked cacheable, so long runs re-read them instead of paying for them again. A gateway that rejects `cache_control` gets the request again without it.
+- Plan without strike-through: done steps quiet with a tick, the current one bold with an accent dot. The folded activity sits on the background instead of a card.
+- Chat titles in the Chats sheet no longer take the accent colour.
+
 ## 0.5.0
 
 - **Plans**: for multi-step work the agent writes a short plan (`update_plan`) and keeps it current, without asking for approval. One message can take up to 100 tool rounds.
@@ -44,7 +56,7 @@ Claude Code-style tools.
 - **Context management**: `ctx N%` in the usage line, a per-profile context window, automatic shortening of old tool output, and `/compact` to continue from a summary.
 - **Reasoning display**: `reasoning_content` / `reasoning` deltas show as a collapsible `✻ thinking` block.
 - **Background grace**: a run keeps going for about 30 seconds after you leave the app.
-- Settings and sessions from 0.1 load unchanged.
+- Settings and sessions from 0.1 and 0.2 load unchanged.
 
 ## 0.1.0
 

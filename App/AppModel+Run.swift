@@ -10,8 +10,8 @@ import UIKit
 extension AppModel {
     // MARK: Agent runs
 
+    /// Sends a prompt. While a run is going it waits in the queue and joins after the current step.
     func send(_ text: String) {
-        guard !isRunning else { return info("busy. ^C stops the current run") }
         guard let profile = activeProfile else { return fail("no gateway yet. add one in settings, or type /setup") }
         guard let model = activeModel else { return fail("no model selected. pick one in the model menu or use /model <id>") }
         let attached = attachments
@@ -31,10 +31,22 @@ extension AppModel {
             shown.append("📎 " + attachment.name)
         }
         append(.user, shown.joined(separator: "\n"))
+        let message = ChatMessage(role: .user, content: parts.joined(separator: "\n\n"),
+                                  images: images.isEmpty ? nil : images)
+        if isRunning {
+            queuedMessages.append(message)
+            return
+        }
         if session.messages.isEmpty { session.title = String((text.isEmpty ? attached.first?.name ?? "attachment" : text).prefix(48)) }
-        session.messages.append(ChatMessage(role: .user, content: parts.joined(separator: "\n\n"),
-                                            images: images.isEmpty ? nil : images))
+        session.messages.append(message)
         startRun(profile: profile, model: model)
+    }
+
+    /// Hands the queued messages to the agent; they reach the history through its `.message` events.
+    func takeQueued() -> [ChatMessage] {
+        let queued = queuedMessages
+        queuedMessages = []
+        return queued
     }
 
     func startRun(profile: Profile, model: String) {
@@ -55,6 +67,7 @@ extension AppModel {
 
         runTask = Task { [weak self] in
             guard let self else { return }
+            var completed = false
             do {
                 var shell: SSHConnection?
                 if let host {
@@ -76,22 +89,29 @@ extension AppModel {
                 let system = SystemPrompt.build(
                     custom: self.settings.systemPrompt, hostLabel: shell == nil ? nil : host?.address,
                     projectDirectory: projectDirectory, projectNotes: notes)
-                let request = profile.chatRequest(
+                var request = profile.chatRequest(
                     apiKey: apiKey, model: model,
                     messages: [ChatMessage(role: .system, content: system)] + history,
                     effort: effort)
+                // Each step re-reads the system prompt, the tools and the history so far from the cache.
+                request.promptCaching = true
                 let builtIn = ToolBox(workspace: self.workspace, shell: shell, projectDirectory: projectDirectory)
                 // Tools of the enabled connectors come after the built-in ones, as mcp_<connector>_<tool>.
                 let remote = await self.remoteTools()
                 try Task.checkCancellation()
                 let tools: ToolRunning = remote.isEmpty ? builtIn : ToolSet(base: builtIn, remote: remote)
                 let agent = Agent(client: OpenAIClient(), tools: tools, contextTokens: profile.contextLimit)
+                let project = projectDirectory
                 try await agent.run(
                     request: request,
                     approve: { [weak self] call, summary in
-                        await self?.requestApproval(summary, detail: ToolBox.preview(call) ?? ToolSet.argumentsPreview(call)) ?? .deny
+                        await self?.requestApproval(
+                            summary, detail: ToolBox.preview(call) ?? ToolSet.argumentsPreview(call), call: call,
+                            rule: ApprovalRule.suggested(for: call, projectDirectory: project)) ?? .deny
                     },
-                    emit: { [weak self] event in await self?.handle(event) })
+                    emit: { [weak self] event in await self?.handle(event) },
+                    inbox: { [weak self] in await self?.takeQueued() ?? [] })
+                completed = true
             } catch {
                 if error is CancellationError || Task.isCancelled {
                     self.info("^C")
@@ -104,7 +124,7 @@ extension AppModel {
                     }
                 }
             }
-            self.finishRun()
+            self.finishRun(resumeQueue: completed)
         }
     }
 
@@ -138,7 +158,9 @@ extension AppModel {
         return min(999, Int((Double(tokens) / Double(limit) * 100).rounded()))
     }
 
-    func finishRun() {
+    /// Ends the run. Messages still queued start the next one, unless the run was stopped or failed:
+    /// then they stay in the history and go with the next prompt.
+    func finishRun(resumeQueue: Bool = true) {
         for index in session.transcript.indices where session.transcript[index].status == .running {
             session.transcript[index].status = .failed
         }
@@ -147,6 +169,8 @@ extension AppModel {
         assistantItemID = nil
         thinkingItemID = nil
         toolItems = [:]
+        let queued = takeQueued()
+        session.messages += queued
         session.updatedAt = Date()
         storage.saveSession(session)
         refreshRecents()
@@ -156,6 +180,13 @@ extension AppModel {
             info("context \(used)% full. /compact summarizes the session so the model keeps room to work")
         }
         endBackgroundGrace()
+        guard !queued.isEmpty else { return }
+        guard resumeQueue, let profile = activeProfile, let model = activeModel else {
+            info(queued.count == 1 ? "kept your queued message. it goes with the next one"
+                                   : "kept your \(queued.count) queued messages. they go with the next one")
+            return
+        }
+        startRun(profile: profile, model: model)
     }
 
     func handle(_ event: AgentEvent) {
@@ -172,7 +203,7 @@ extension AppModel {
             }
         case .message(let message):
             session.messages.append(message)
-            if message.role == .assistant {
+            if message.role == .assistant || message.role == .user {
                 assistantItemID = nil
                 thinkingItemID = nil
             }
@@ -185,7 +216,7 @@ extension AppModel {
             mutateItem(toolItems[id]) { item in
                 item.status = denied ? .denied : (result.isError ? .failed : .ok)
                 if denied {
-                    item.text = "declined"
+                    item.text = result.text.hasPrefix("Skipped") ? "skipped" : "declined"
                 } else if item.text.isEmpty {
                     item.text = String(result.text.prefix(2_000))
                 } else if result.isError, let last = result.text.split(separator: "\n").last {
@@ -198,6 +229,8 @@ extension AppModel {
             let seconds = Int(Date().timeIntervalSince(runStart).rounded())
             let context = Self.percent(input, of: runContextLimit)
             usageLine = "\(Self.compact(input)) in · \(Self.compact(output)) out · ctx \(context)% · \(seconds)s"
+        case .retrying(let attempt, let delay, let reason):
+            info("\(reason). trying again in \(Int(delay.rounded()))s (attempt \(attempt + 1))")
         }
     }
 
@@ -224,10 +257,13 @@ extension AppModel {
 
     // MARK: Approval
 
-    func requestApproval(_ summary: String, detail: String? = nil) async -> ApprovalDecision {
+    /// Asks before a tool call, unless permissions are bypassed or an "Always" answer in this chat covers it.
+    func requestApproval(_ summary: String, detail: String? = nil, call: ToolCall? = nil,
+                         rule: ApprovalRule? = nil) async -> ApprovalDecision {
         if settings.approvalMode == .auto || alwaysAllow { return .allow }
+        if let call, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call) }) { return .allow }
         if Task.isCancelled { return .deny }
-        pendingApproval = PendingApproval(summary: summary, detail: detail)
+        pendingApproval = PendingApproval(summary: summary, detail: detail, rule: rule)
         scrollTick += 1
         return await withCheckedContinuation { approvalContinuation = $0 }
     }
@@ -238,9 +274,16 @@ extension AppModel {
         approvalContinuation = nil
     }
 
+    /// Allows this call and the ones like it for the rest of the chat. A call too broad for a rule
+    /// (chained or privileged commands) falls back to the old allow-everything answer, only when typed.
     func allowAlways() {
-        alwaysAllow = true
-        info("auto-approving tool calls for the rest of this session")
+        if let rule = pendingApproval?.alwaysRule {
+            approvalRules[session.id, default: []].append(rule)
+            info("allowing \(rule.scope) for the rest of this chat")
+        } else {
+            alwaysAllow = true
+            info("auto-approving tool calls for the rest of this session")
+        }
         resolveApproval(.allow)
     }
 

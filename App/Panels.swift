@@ -3,44 +3,184 @@ import TermCore
 
 // MARK: New chat
 
-/// A new chat: a quiet mark, the setup step while no gateway exists yet, and the latest note if there is one.
+/// A new chat, anchored over the composer: where the agent will work, set like a prompt, three things
+/// worth asking there, and the latest chats. Before any gateway exists it shows the setup step instead.
 struct EmptyChatView: View {
     @Environment(AppModel.self) var model
 
+    private var recents: [SessionSummary] {
+        Array(model.recentSessions.filter { $0.id != model.session.id }.prefix(3))
+    }
+
     var body: some View {
         let palette = model.palette
-        VStack(spacing: 14) {
-            Image(systemName: "sparkle")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(palette.accent.opacity(0.6))
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 24)
             if model.profiles.isEmpty {
-                Text("Add a gateway, a base URL and an API key, to start.")
-                    .font(palette.small)
-                    .foregroundStyle(palette.dim)
-                Button("Add a gateway") { model.showSettings = true }
-                    .font(palette.bold)
-                    .tint(palette.accent)
-                    .glassButton(prominent: true)
-                Text("TermAI \(AppInfo.version)")
-                    .font(.caption2)
-                    .foregroundStyle(palette.dim.opacity(0.7))
+                setup(palette)
+            } else {
+                place(palette)
+                    .padding(.bottom, 18)
+                starters(palette)
+                if !recents.isEmpty {
+                    recentList(palette)
+                        .padding(.top, 22)
+                }
             }
             if let status = model.homeStatus {
                 Text(status.text)
                     .font(palette.small)
                     .foregroundStyle(status.kind == .error ? palette.error : palette.dim)
                     .lineLimit(5)
+                    .padding(.top, 14)
             }
         }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .contentShape(Rectangle())
         .onTapGesture { Keyboard.hide() }
     }
+
+    private func setup(_ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect a model to start")
+                .font(palette.title)
+                .foregroundStyle(palette.text)
+            Text("Add a gateway: a base URL and an API key. Anthropic, OpenAI, OpenRouter and any OpenAI-compatible server work.")
+                .font(palette.small)
+                .foregroundStyle(palette.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                model.showSettings = true
+            } label: {
+                Text("Add a gateway")
+                    .font(palette.bold)
+                    .foregroundStyle(palette.onAccent)
+                    .padding(.horizontal, 6)
+            }
+            .glassButton(prominent: true)
+            .tint(palette.accent)
+            Text("TermAI \(AppInfo.version)")
+                .font(.caption2)
+                .foregroundStyle(palette.faint)
+        }
+    }
+
+    /// `web1:~/app` and a block cursor, then the address and what the folder means.
+    private func place(_ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 3) {
+                Text(model.promptPlace)
+                    .font(palette.prompt)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(palette.accent)
+                    .frame(width: 13, height: 27)
+                    .accessibilityHidden(true)
+            }
+            Text(model.placeDetail)
+                .font(palette.small)
+                .foregroundStyle(palette.faint)
+                .lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func starters(_ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: palette.monospaced ? 2 : 8) {
+            ForEach(model.starters, id: \.self) { starter in
+                Button {
+                    model.input = starter
+                    model.submit()
+                } label: {
+                    if palette.monospaced {
+                        HStack(spacing: 8) {
+                            Text("❯").foregroundStyle(palette.accent)
+                            Text(starter.lowercased()).foregroundStyle(palette.text)
+                        }
+                        .font(palette.small)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    } else {
+                        Text(starter)
+                            .font(palette.small)
+                            .foregroundStyle(palette.text)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(palette.surface, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func recentList(_ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Recent")
+                .font(palette.small.weight(.semibold))
+                .foregroundStyle(palette.faint)
+                .padding(.bottom, 4)
+            ForEach(recents) { summary in
+                Button {
+                    model.openSession(summary.id)
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(summary.title)
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(summary.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                            .foregroundStyle(palette.faint)
+                            .monospacedDigit()
+                    }
+                    .font(palette.small)
+                    .padding(.vertical, 9)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(palette.text.opacity(0.08)).frame(height: 0.5)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
 }
 
-// MARK: Menus shared by the chips and the terminal
+extension AppModel {
+    /// The place as a shell prompt: `iphone:~`, `web1:~`, `web1:~/app`.
+    var promptPlace: String {
+        guard let host = activeHost else { return "iphone:~" }
+        guard let directory = host.workingDirectory, !directory.isEmpty else { return host.name + ":~" }
+        return host.name + ":" + directory
+    }
+
+    var placeDetail: String {
+        guard let host = activeHost else { return "On-device workspace. Files stay on this iPhone" }
+        if let directory = host.workingDirectory, !directory.isEmpty {
+            return host.address + " · file tools work in " + folderName
+        }
+        return host.address + " · no folder open, commands start in ~"
+    }
+
+    /// Three first prompts that fit the place.
+    var starters: [String] {
+        guard let host = activeHost else {
+            return ["Write a script that renames photos by date", "Draft a README for a new project",
+                    "Explain what a shell command does"]
+        }
+        if let directory = host.workingDirectory, !directory.isEmpty {
+            return ["Explain how this project is laid out", "Review my uncommitted changes", "Find and fix failing tests"]
+        }
+        return ["How much disk and memory is free?", "Are any services failing?", "Show recent errors in the system log"]
+    }
+}
+
+// MARK: Menus shared by the header and the terminal
 
 struct EnvironmentMenuContent: View {
     @Environment(AppModel.self) var model
@@ -144,12 +284,13 @@ struct ChatsView: View {
                     } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
+                                // Plain colours: the hierarchical styles take the button's tint inside a List.
                                 Text(summary.title)
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(Color.primary)
                                     .lineLimit(1)
                                 Text(summary.updatedAt.formatted(.relative(presentation: .named)))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                             }
                             Spacer(minLength: 8)
                             if summary.id == model.session.id {

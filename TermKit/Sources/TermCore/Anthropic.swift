@@ -14,6 +14,9 @@ public struct StreamError: LocalizedError, Equatable {
 public struct AnthropicClient: ChatStreaming {
     public static let defaultVersion = "2023-06-01"
 
+    /// The cache breakpoint marker.
+    static let ephemeral: [String: String] = ["type": "ephemeral"]
+
     public init() {}
 
     /// The custom headers plus `anthropic-version`, unless one of them already sets it.
@@ -35,24 +38,48 @@ public struct AnthropicClient: ChatStreaming {
     }
 
     static func body(for request: ChatRequest) throws -> Data {
+        var turns = messages(from: request.messages)
+        // Three breakpoints with caching on: tools, system, and the newest turn, so every step of a run
+        // re-reads the history before it instead of paying for it again.
+        if request.promptCaching { markLastBlock(&turns) }
         var object: [String: Any] = [
             "model": request.model,
             "max_tokens": request.maxTokens > 0 ? request.maxTokens : Profile.defaultMaxTokens,
             "stream": true,
-            "messages": messages(from: request.messages),
+            "messages": turns,
         ]
         let system = request.messages.filter { $0.role == .system && !$0.content.isEmpty }.map(\.content)
-        if !system.isEmpty { object["system"] = system.joined(separator: "\n\n") }
+        if !system.isEmpty {
+            let joined = system.joined(separator: "\n\n")
+            if request.promptCaching {
+                object["system"] = [["type": "text", "text": joined, "cache_control": ephemeral] as [String: Any]]
+            } else {
+                object["system"] = joined
+            }
+        }
         // Effort covers the whole answer, thinking included; without it the model's default applies.
         if let effort = request.effort { object["output_config"] = ["effort": effort.rawValue] }
         if !request.tools.isEmpty {
-            object["tools"] = request.tools.map { tool -> [String: Any] in
+            var tools = request.tools.map { tool -> [String: Any] in
                 let parsed = try? JSONSerialization.jsonObject(with: Data(tool.parametersJSON.utf8))
                 let schema: [String: Any] = (parsed as? [String: Any]) ?? ["type": "object"]
                 return ["name": tool.name, "description": tool.description, "input_schema": schema]
             }
+            if request.promptCaching { tools[tools.count - 1]["cache_control"] = ephemeral }
+            object["tools"] = tools
         }
         return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    /// Puts a cache breakpoint on the last block of the last turn that can carry one (not a thinking block).
+    static func markLastBlock(_ turns: inout [[String: Any]]) {
+        guard let last = turns.indices.last, var content = turns[last]["content"] as? [[String: Any]],
+              let index = content.lastIndex(where: { block in
+                  let type = block["type"] as? String ?? ""
+                  return type != "thinking" && type != "redacted_thinking"
+              }) else { return }
+        content[index]["cache_control"] = ephemeral
+        turns[last]["content"] = content
     }
 
     /// The history as Anthropic messages: system text moves to `system`, tool results become user turns,

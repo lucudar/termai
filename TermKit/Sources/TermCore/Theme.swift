@@ -18,13 +18,31 @@ public struct Theme: Identifiable, Equatable, Sendable {
     public var monospacedUI: Bool = true
     /// Sidebar colour; nil uses `codeBackground`.
     public var sidebar: UInt32? = nil
+    /// A third text level for timestamps, done plan steps and hints; nil mixes `dim` into the background.
+    public var faint: UInt32? = nil
+    /// Soft accent light behind the chat. Off for themes whose surfaces should stay flat.
+    public var ambient: Bool = true
 
-    /// Warm and dark, in the style of desktop AI apps. The default.
+    /// Warm and dark, in the style of desktop AI apps.
     public static let desktop = Theme(
         id: "desktop", name: "Desktop Dark", isDark: true,
         background: 0x262624, text: 0xECEAE4, dim: 0x9A988F, accent: 0xD97757,
         error: 0xF0717A, success: 0x7FD38B, codeBackground: 0x30302E, glow: false,
         monospacedUI: false, sidebar: 0x1F1E1D)
+
+    /// Cool graphite under system glass, with an ice-cyan accent saved for the main action. The default from 0.6.
+    public static let graphite = Theme(
+        id: "graphite", name: "Graphite", isDark: true,
+        background: 0x16181C, text: 0xECEEF1, dim: 0xA0A7B2, accent: 0x5CD6F5,
+        error: 0xFF7A7A, success: 0x7EE2A8, codeBackground: 0x1F2227, glow: false,
+        monospacedUI: false, sidebar: 0x111316, faint: 0x6C737E, ambient: false)
+
+    /// Light and cool: white surfaces, a cobalt accent.
+    public static let frost = Theme(
+        id: "frost", name: "Frost", isDark: false,
+        background: 0xEEF1F5, text: 0x15171A, dim: 0x5A6170, accent: 0x2F5BFF,
+        error: 0xC8323A, success: 0x17864A, codeBackground: 0xF8F9FB, glow: false,
+        monospacedUI: false, sidebar: 0xE4E8EE, faint: 0x8D94A1, ambient: false)
 
     public static let minimalDark = Theme(
         id: "dark", name: "Minimal Dark", isDark: true,
@@ -46,7 +64,7 @@ public struct Theme: Identifiable, Equatable, Sendable {
         background: 0xFAF9F6, text: 0x1F2328, dim: 0x7A7F87, accent: 0xB4532A,
         error: 0xC62839, success: 0x1E7F3C, codeBackground: 0xEFEDE7, glow: false)
 
-    public static let all: [Theme] = [.desktop, .minimalDark, .crtGreen, .crtAmber, .light]
+    public static let all: [Theme] = [.desktop, .graphite, .frost, .minimalDark, .crtGreen, .crtAmber, .light]
 
     public static func named(_ id: String) -> Theme {
         all.first { $0.id == id } ?? .desktop
