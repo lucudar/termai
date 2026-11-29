@@ -92,17 +92,20 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// The theme background with two soft accent glows, so the glass over it has something to refract.
+/// The theme background. Themes with ambient light add two soft accent glows for the glass to refract;
+/// Graphite and Frost stay flat, so the accent is only ever the main action.
 struct Backdrop: View {
     let palette: Palette
 
     var body: some View {
         ZStack {
             palette.background
-            RadialGradient(colors: [palette.accent.opacity(palette.monospaced ? 0.10 : 0.20), .clear],
-                           center: .topLeading, startRadius: 0, endRadius: 460)
-            RadialGradient(colors: [palette.accent.opacity(palette.monospaced ? 0.06 : 0.12), .clear],
-                           center: .bottomTrailing, startRadius: 0, endRadius: 420)
+            if palette.ambient {
+                RadialGradient(colors: [palette.accent.opacity(palette.monospaced ? 0.10 : 0.20), .clear],
+                               center: .topLeading, startRadius: 0, endRadius: 460)
+                RadialGradient(colors: [palette.accent.opacity(palette.monospaced ? 0.06 : 0.12), .clear],
+                               center: .bottomTrailing, startRadius: 0, endRadius: 420)
+            }
         }
         .ignoresSafeArea()
     }
