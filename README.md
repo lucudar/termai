@@ -2,7 +2,7 @@
 
 A coding agent for iPhone, in the spirit of Claude Code. Point it at any gateway that speaks the OpenAI-compatible or the Anthropic Messages API (base URL, API key, model IDs). On your servers it runs commands over SSH and reads, edits and searches the files of a project folder. Without a server it works in an on-device workspace. It can also fetch URLs.
 
-The app has three tabs. **Chat** is the agent: a clean new chat, your saved chats behind the clock button, a composer with a **+** menu and a model picker with reasoning effort, and two chips for where the agent works and how freely it acts. Long tasks get a plan, and each turn's tool calls fold into one progress line you can open. **Terminal** is where you run commands yourself. **Settings** holds gateways, environments, connectors and the look. Built with the iOS 26 SDK, the bars, the composer and the cards use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
+The app has four tabs. **Chat** is the agent: a clean new chat, your saved chats behind the clock button, a composer with a **+** menu and a model picker with reasoning effort, and two chips for where the agent works and how freely it acts. Long tasks get a plan, and each turn's tool calls fold into one progress line you can open. **Files** browses the current SSH project or on-device workspace, with numbered text previews and Git status. **Terminal** is where you run commands yourself. **Settings** holds gateways, environments, connectors and the look. Built with the iOS 26 SDK, the bars, the composer and the cards use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
 
 ## Install
 
@@ -31,6 +31,22 @@ First launch: tap **Add a gateway** (or open the Settings tab) and fill in the b
 | ⌄ (while typing) | puts the keyboard away; tapping or dragging the chat does too |
 
 Photos go to the model as images (it needs to be a vision model). PDFs go in as their text and text files up to 400 KB are put into the prompt; other files are copied into the workspace's `Inbox/` folder. Files come through the system document picker as copies, so iCloud Drive and other file providers work. Each file shows as *Reading…* until it is ready, then with its type and size; a line over the input says it was attached, saved to `Inbox/`, or what went wrong.
+
+### Files and Changes
+
+The **Files** tab lists folders first, shows file sizes and supports breadcrumbs, Up and pull to refresh. On SSH it shows the current Git branch and M/A/D/? badges. Tap a file for a numbered UTF-8 preview (up to 200 KB), **Ask about this file** to attach its content to your next chat prompt, or **Open in Terminal** to switch to its folder. With no SSH project selected, **Open folder…** uses the existing folder picker.
+
+Agent `write_file` and `edit_file` changes are recorded per chat and turn. Open **Changes** from the review chip above the composer or the chat toolbar for per-file unified diffs and added/deleted line counts. **Undo last turn** and **Undo all** require confirmation, restore originals, delete newly created files, and tell the model what was reverted. External edits stop undo rather than being overwritten; binary, unreadable and over-512-KB files remain listed without snapshots or undo. Shell, terminal and MCP mutations cannot be tracked by these file-tool snapshots. Sidecars under `changes/<session>.json` leave old session JSON unchanged.
+
+On an SSH Git project, **Commit & push** stages the tracked paths, commits with your message, then pushes, only after confirmation. It refuses an already-staged index to avoid accidentally committing other files. Other edits to the same tracked paths are included. Output and errors remain visible; a failed push may still have made a local commit, and undo history is retained. Review the state in Terminal before retrying. These controls are hidden on This iPhone and outside Git repos.
+
+For offline CI previews, launch with `-demo -demoFiles` or `-demo -demoChanges`; both use fake data and never connect to a host.
+
+The new-chat prompt accents the current folder. SSH projects show their Git branch and uncommitted path count, cached per place for a minute; unavailable Git status stays quiet. The header dot is green for the on-device workspace or a connected host, grey for unknown/offline hosts.
+
+During a run, tools form a collapsible timeline. Tap a row for output; edits include a small diff, and plans show completed progress. **Next** chips above the composer can be removed before delivery. **Stop** stays a stop while typing; use Return or the queue button to queue a prompt.
+
+Approvals show the full action in a capped, scrollable code block (scroll both directions), optional explanations and advisory risk tags. Tags are lexical hints, not a guarantee of safety and not permission rules. **Allow once**, **Deny**, scoped **Always**, and typed `y`/`n`/`a` still work; any other reply redirects the agent. The offline screenshot flags include `-demo -demoHome`, `-demoActivity`, `-demoApproval` and `-demoQueue`.
 
 ### Gateways
 
@@ -145,8 +161,10 @@ TermKit/            Swift package
     Anthropic.swift     the Anthropic Messages format
   Sources/TermSSH   SSH connection on top of Citadel
 App/                SwiftUI app
-  RootView.swift        tabs (Chat, Terminal, Settings) and sheets
+  RootView.swift        tabs (Chat, Files, Terminal, Settings) and sheets
   ChatView.swift        chat screen, transcript, folded activity and the plan
+  FilesView.swift       project/workspace browser and numbered previews
+  ChangesView.swift     per-chat diffs, undo, SSH commit and push
   TerminalView.swift    Terminal tab
   Panels.swift          new chat, chats list, environment and folder menus
   Composer.swift        input box, + menu, model and effort menu, chips, approvals
