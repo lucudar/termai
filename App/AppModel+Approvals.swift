@@ -3,6 +3,18 @@ import TermCore
 
 @MainActor
 extension AppModel {
+    /// The exact pending request must still belong to this chat. Stale alerts never resolve a new card.
+    func resolveNotificationApproval(chatID: UUID, approvalID: UUID, allow: Bool) {
+        guard session.id == chatID, let approval = pendingApproval, approval.id == approvalID else { return }
+        if allow {
+            guard let call = approval.call,
+                  ApprovalQuickActions.allowsQuickAllow(for: call, projectDirectory: pendingApprovalEnvironment?.directory) else { return }
+        }
+        let grace = ApprovalBackgroundGrace()
+        grace.begin()
+        resolveApproval(allow ? .allow : .deny)
+    }
+
     /// Includes both the saved host identity and the verified server key; editing a host cannot reuse
     /// another server's permissions. The raw folder selects a cache entry, not a permission boundary.
     func approvalSelectionKey(for host: SSHHost, hostKey: String? = nil) -> String {
