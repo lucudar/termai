@@ -3,9 +3,18 @@ import TermCore
 import UIKit
 
 @main
+@MainActor
 struct TermAIApp: App {
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(TermAIApplicationDelegate.self) private var applicationDelegate
+    @State private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        // Attach before launch callbacks: a background notification action may never show a window.
+        ApprovalNotificationDelegate.shared.attach(model)
+    }
 
     var body: some Scene {
         WindowGroup {
