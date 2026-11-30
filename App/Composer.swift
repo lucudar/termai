@@ -2,7 +2,7 @@ import SwiftUI
 import TermCore
 import UIKit
 
-/// The input card with its + menu, permissions and context, model menu and send button, on Liquid Glass.
+/// One input row, with exceptional permissions/context and queued prompts shown only when relevant.
 /// The place (environment and folder) moved to the chat header in 0.6.
 struct Composer: View {
     @Environment(AppModel.self) var model
@@ -10,47 +10,21 @@ struct Composer: View {
 
     var body: some View {
         let palette = model.palette
-
         GlassGroup(spacing: 4) {
-            VStack(spacing: 10) {
-                if !model.queuedMessages.isEmpty { QueuedMessageChips(palette: palette) }
-                if !model.changedFiles.isEmpty {
-                    Button { model.sheet = .changes } label: {
-                        ChipLabel(title: "\(model.changedFiles.count) files changed · Review", symbol: "arrow.triangle.branch",
-                                  color: palette.accent, palette: palette)
-                    }
-                    .buttonStyle(.plain)
-                }
+            VStack(alignment: .leading, spacing: 8) {
                 if let approval = model.pendingApproval {
                     ApprovalBar(approval: approval, palette: palette, inputFocused: inputFocused)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if !model.suggestions.isEmpty {
                     SuggestionList(palette: palette)
                 }
-
-                if model.pendingApproval == nil {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let notice = model.composerNotice {
-                            NoticeLine(notice: notice, palette: palette)
-                        }
-                        if !model.attachments.isEmpty || !model.attachmentsLoading.isEmpty {
-                            AttachmentStrip(palette: palette)
-                        }
-                        inputRow
-
-                        HStack(spacing: 2) {
-                            PlusMenu(palette: palette)
-                            ModelMenu(palette: palette)
-                            Spacer(minLength: 4)
-                            AgentChip(palette: palette)
-                            SendButton(palette: palette, send: send)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 10)
-                    .liquidGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                if let plan = livePlan {
+                    PlanCard(item: plan, live: true, palette: palette)
+                        .padding(.horizontal, 4)
                 }
+                if !model.changedFiles.isEmpty { ChangesPill(palette: palette) }
+                if !model.queuedMessages.isEmpty { QueuedMessageChips(palette: palette) }
+                inputSurface(palette)
             }
         }
         .animation(.spring(duration: 0.3), value: model.pendingApproval)
@@ -58,6 +32,42 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)
+    }
+
+    /// Keep the current turn's plan above the composer while work streams. A waiting approval
+    /// leaves its plan in the transcript instead, so the approval and input can hug the bottom.
+    private var livePlan: TranscriptItem? {
+        guard model.isRunning, model.pendingApproval == nil else { return nil }
+        let visible: [TranscriptItem] = model.session.transcript.filter { !model.queuedTranscriptIDs.contains($0.id) }
+        let rows: [TranscriptRow] = TranscriptLayout.rows(visible, running: true)
+        for row in rows.reversed() {
+            if case .activity(let group) = row, group.live { return group.plan }
+        }
+        return nil
+    }
+
+    private func inputSurface(_ palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let notice = model.composerNotice {
+                NoticeLine(notice: notice, palette: palette)
+            }
+            if !model.attachments.isEmpty || !model.attachmentsLoading.isEmpty {
+                AttachmentStrip(palette: palette)
+            }
+            HStack(alignment: .center, spacing: 0) {
+                PlusMenu(palette: palette)
+                inputRow
+                if !model.isRunning && model.pendingApproval == nil { ModelMenu(palette: palette) }
+                if model.settings.approvalMode != .ask || model.alwaysAllow
+                    || !model.activeApprovalRules.isEmpty || model.contextFraction >= 0.6 {
+                    AgentChip(palette: palette)
+                }
+                SendButton(palette: palette, send: send)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     private var inputRow: some View {
@@ -81,7 +91,8 @@ struct Composer: View {
             .focused(inputFocused)
             .onSubmit(send)
             .frame(minHeight: 44)
-            if model.isRunning {
+            if model.isRunning && model.pendingApproval == nil
+                && (!model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty) {
                 Button(action: send) {
                     Image(systemName: "text.badge.plus")
                         .foregroundStyle(palette.accent)
@@ -98,6 +109,37 @@ struct Composer: View {
         model.submit()
         // Submitting drops focus; keep the keyboard up for the next message.
         DispatchQueue.main.async { inputFocused.wrappedValue = true }
+    }
+}
+
+/// Tracked changes for this chat, using the same consolidated diffs as ChangesScreen.
+private struct ChangesPill: View {
+    @Environment(AppModel.self) private var model
+    let palette: Palette
+
+    var body: some View {
+        let files: [FileChange] = model.changedFiles
+        let diffs: [FileDiff] = files.compactMap { $0.diff }
+        let additions: Int = diffs.reduce(0) { $0 + $1.additions }
+        let deletions: Int = diffs.reduce(0) { $0 + $1.deletions }
+        let names: String = files.count <= 2
+            ? files.map { ($0.path as NSString).lastPathComponent }.joined(separator: " · ")
+            : "\(files.count) files"
+        return Button { model.sheet = .changes } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus.forwardslash.minus").foregroundStyle(palette.faint)
+                Text(names).foregroundStyle(palette.dim).lineLimit(1).truncationMode(.middle)
+                Text("+\(additions)").foregroundStyle(palette.success)
+                Text("−\(deletions)").foregroundStyle(palette.error)
+            }
+            .font(palette.monoSmall)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(palette.surface, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Review changes, \(names), \(additions) additions, \(deletions) deletions")
     }
 }
 
@@ -162,6 +204,16 @@ private struct PlusMenu: View {
                 }
             }
             Section {
+                Menu("Permissions") {
+                    Button("Ask before acting") { model.setApproval(.ask) }
+                    Button("Bypass permissions") { model.setApproval(.auto) }
+                }
+                Button { model.compactSession() } label: {
+                    Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+                .disabled(model.session.messages.isEmpty || model.isRunning)
+            }
+            Section {
                 Button {
                     model.present(.connectors)
                 } label: {
@@ -175,7 +227,6 @@ private struct PlusMenu: View {
                 .foregroundStyle(palette.text)
                 .frame(width: 28, height: 28)
                 .frame(width: 44, height: 44)
-                .background(palette.text.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
         .menuStyle(.button)
@@ -230,19 +281,14 @@ private struct ModelMenu: View {
                 Label("Gateways…", systemImage: "network")
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(model.activeModelShortName.replacingOccurrences(of: "claude-", with: "")).foregroundStyle(palette.text)
-                Text("·").foregroundStyle(palette.dim)
-                Text(model.effort?.title ?? "Auto").foregroundStyle(palette.faint)
-            }
-            .font(palette.chip)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(palette.text.opacity(0.06), in: Capsule())
-            .frame(minWidth: 44, maxWidth: 150, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            Text(model.activeModelShortName.replacingOccurrences(of: "claude-", with: ""))
+                .font(palette.monoSmall)
+                .foregroundStyle(palette.faint)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 44, maxWidth: 100, minHeight: 44)
+                .contentShape(Rectangle())
         }
         // A plain label: iOS 26 would otherwise draw its own tinted capsule around every menu.
         .menuStyle(.button)
@@ -425,27 +471,31 @@ private struct AgentChip: View {
             }
         } label: {
             HStack(spacing: 5) {
-                HStack(spacing: 4) {
-                    Image(systemName: bypass ? "bolt.shield" : "checkmark.shield")
-                        .font(.system(size: 12, weight: .medium))
-                    Text(model.shortPermissionSummary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                if bypass || !model.activeApprovalRules.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: bypass ? "bolt.shield" : "checkmark.shield")
+                            .font(.system(size: 12, weight: .medium))
+                        Text(model.shortPermissionSummary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(bypass ? palette.error : palette.dim)
+                    .padding(.horizontal, 6).padding(.vertical, 6)
+                    .background(palette.surface, in: Capsule())
                 }
-                .foregroundStyle(bypass ? palette.error : palette.dim)
-                .padding(.horizontal, 6).padding(.vertical, 6)
-                .background(palette.surface, in: Capsule())
-                ZStack {
-                    Circle().stroke(palette.faint.opacity(0.5), lineWidth: 2)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(fraction))
-                        .stroke(ring, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+                if fraction >= 0.6 {
+                    ZStack {
+                        Circle().stroke(palette.faint.opacity(0.5), lineWidth: 2)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(fraction))
+                            .stroke(ring, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 12, height: 12)
+                    Text(verbatim: "\(model.contextPercent)%")
+                        .foregroundStyle(palette.faint)
+                        .monospacedDigit()
                 }
-                .frame(width: 12, height: 12)
-                Text(verbatim: "\(model.contextPercent)%")
-                    .foregroundStyle(palette.faint)
-                    .monospacedDigit()
             }
             .font(.system(size: 12))
             .padding(.horizontal, 6)
