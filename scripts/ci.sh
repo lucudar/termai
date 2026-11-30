@@ -252,7 +252,7 @@ print(next(d["udid"] for k in keys for d in runtimes[k] if d["name"].startswith(
     shoot "$udid" activity -demoActivity
     shoot "$udid" chats -demoChats
     shoot "$udid" approval -demoApproval
-    shoot "$udid" settings -demoSettings
+    shoot "$udid" settings -demoSettings -demoSettingsRules
     shoot "$udid" terminal -demoTerminal
     shoot "$udid" connectors -demoConnectors
     shoot "$udid" files -demoFiles
