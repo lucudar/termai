@@ -4,7 +4,7 @@ import TermCore
 import UIKit
 
 /// The Chat tab: a new chat or the transcript, the composer floating over it, the chat and its place in
-/// the header (a menu to switch environment and folder), chats and new chat on the right.
+/// the header (a menu to switch environment and folder), and history on the right.
 struct ChatScreen: View {
     @Environment(AppModel.self) var model
     @FocusState var inputFocused: Bool
@@ -13,7 +13,7 @@ struct ChatScreen: View {
     var body: some View {
         @Bindable var model = model
         let palette = model.palette
-        let title = model.showsHome ? "New chat" : model.session.title
+        let title = model.showsHome ? "" : model.session.title
 
         NavigationStack {
             Group {
@@ -31,14 +31,16 @@ struct ChatScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    PlaceHeader(title: title, palette: palette)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { model.sheet = .changes } label: {
-                        Image(systemName: "doc.text.magnifyingglass")
+                if model.showsHome {
+                    ToolbarItem(placement: .topBarLeading) {
+                        PlaceHeader(title: "", palette: palette)
                     }
-                    .accessibilityLabel("Review changes")
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        PlaceHeader(title: title, palette: palette)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         inputFocused = false
                         model.showChats()
@@ -46,12 +48,6 @@ struct ChatScreen: View {
                         Image(systemName: "clock.arrow.circlepath")
                     }
                     .accessibilityLabel("Chats")
-                    Button {
-                        model.newSession()
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("New chat")
                 }
             }
         }
@@ -82,10 +78,12 @@ private struct PlaceHeader: View {
             }
         } label: {
             VStack(spacing: 1) {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold, design: palette.monospaced ? .monospaced : .default))
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
+                if !title.isEmpty {
+                    Text(title)
+                        .font(palette.bold)
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                }
                 HStack(spacing: 4) {
                     TimelineView(.periodic(from: .now, by: 10)) { _ in
                         Circle().fill(model.placeAvailable ? palette.success : palette.dim)
@@ -95,22 +93,21 @@ private struct PlaceHeader: View {
                     Text(model.promptHost + " · " + model.promptFolder)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
+                    if title.isEmpty {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                    }
                 }
-                .font(.system(size: 11))
-                .foregroundStyle(palette.dim)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(palette.surface, in: Capsule())
+                .font(palette.monoSmall)
+                .foregroundStyle(palette.faint)
             }
             .frame(minHeight: 44)
-            .frame(maxWidth: 230)
+            .frame(maxWidth: 230, alignment: title.isEmpty ? .leading : .center)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel("\(title), in \(model.placeName)")
+        .accessibilityLabel(title.isEmpty ? "In \(model.placeName)" : "\(title), in \(model.placeName)")
         .accessibilityHint("Switches environment and folder")
     }
 }
@@ -261,7 +258,7 @@ extension TranscriptItem {
 }
 
 /// A turn's work under one line: a spinner and what it is doing while it runs, a summary once done.
-/// Tap it to unfold the tool timeline; the plan stays visible in either state.
+/// Tap it to unfold the tool timeline; a streaming plan stays just above the composer.
 private struct ActivityView: View {
     @Environment(AppModel.self) private var model
     let group: ActivityGroup
@@ -270,53 +267,60 @@ private struct ActivityView: View {
     let toggle: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button(action: toggle) {
-                HStack(spacing: 7) {
-                    if group.live && model.pendingApproval == nil {
-                        ProgressView().controlSize(.mini).tint(palette.accent)
-                    } else {
-                        Image(systemName: group.live ? "clock" : (group.failures > 0 ? "exclamationmark.circle" : "checkmark.circle"))
-                            .foregroundStyle(group.live ? palette.accent : (group.failures > 0 ? palette.error : palette.success))
-                    }
-                    Text(group.live ? (model.pendingApproval == nil ? "Working" : "Waiting for you") : "Worked").foregroundStyle(palette.text)
-                    Text("· \(group.actions.count) actions").foregroundStyle(palette.dim)
-                    if group.live && model.pendingApproval == nil {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(elapsed(at: context.date)).foregroundStyle(palette.dim).monospacedDigit()
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .rotationEffect(.degrees(expanded ? 0 : -90))
-                        .foregroundStyle(palette.dim)
-                }
-                .font(palette.small)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "Hide the steps" : "Show the steps")
-
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: toggle) { header }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "Hide the steps" : "Show the steps")
             if expanded {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(group.actions) { item in
-                        TimelineToolRow(item: item, palette: palette, last: group.actions.last?.id == item.id)
+                        TimelineToolRow(item: item, palette: palette)
                     }
                 }
-                // Keep reasoning and the agent's notes available without repeating plan/tool blocks.
                 ForEach(group.items.filter { $0.kind != .tool }) { item in
                     ItemView(item: item, palette: palette)
                 }
             }
-            if let plan = group.plan {
+            if let plan = group.plan, !group.live || model.pendingApproval != nil {
                 PlanCard(item: plan, live: group.live, palette: palette)
                     .padding(.top, 4)
             }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            if group.live && model.pendingApproval == nil {
+                ProgressView().controlSize(.mini).tint(palette.accent)
+            } else {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(group.failures > 0 ? palette.error : palette.success)
+            }
+            Text(group.live && model.pendingApproval == nil ? "Working" : "\(group.actions.count) actions")
+                .foregroundStyle(palette.dim)
+            if group.live {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(elapsed(at: context.date)).foregroundStyle(palette.faint).monospacedDigit()
+                }
+            } else if let duration = completedDuration {
+                Text("· " + duration).foregroundStyle(palette.faint).monospacedDigit()
+            }
+            Spacer(minLength: 0)
+        }
+        .font(palette.small)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityValue(group.live && model.pendingApproval != nil ? "Waiting for you" : "")
+    }
+
+    // Transcript items do not carry timestamps. Only the latest completed run has a measured
+    // duration (the usage line); older turns must not inherit the current run's clock.
+    private var completedDuration: String? {
+        guard group.actions.last?.id == model.session.transcript.last(where: { $0.kind == .tool && !$0.isPlan })?.id,
+              let tail = model.usageLine?.components(separatedBy: " · ").last,
+              tail.hasSuffix("s"), let seconds = Int(tail.dropLast()) else { return nil }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private func elapsed(at date: Date) -> String {
@@ -325,11 +329,10 @@ private struct ActivityView: View {
     }
 }
 
-/// A compact timeline row. Tap for the existing full tool output card.
+/// A single flat action row; full output or the file diff opens in place on tap.
 private struct TimelineToolRow: View {
     let item: TranscriptItem
     let palette: Palette
-    let last: Bool
     @State private var showOutput = false
 
     private var isDiff: Bool {
@@ -337,19 +340,14 @@ private struct TimelineToolRow: View {
             && (item.title?.hasPrefix("edit ") == true || item.title?.hasPrefix("write ") == true)
             && item.text.split(separator: "\n").contains { $0.hasPrefix("+ ") || $0.hasPrefix("- ") }
     }
-    private var preview: String {
-        let lines = item.text.split(separator: "\n")
-        if item.status == .failed {
-            return lines.first(where: { $0.localizedCaseInsensitiveContains("error") || $0.localizedCaseInsensitiveContains("stderr")
-                || $0.localizedCaseInsensitiveContains("denied") || $0.localizedCaseInsensitiveContains("not found")
-                || $0.localizedCaseInsensitiveContains("fatal:") || $0.localizedCaseInsensitiveContains("failed") })
-                .map(String.init) ?? lines.first.map(String.init) ?? "Command failed"
-        }
-        return lines.first.map(String.init) ?? (item.status == .running ? "Running…" : "No output")
+    private var summary: String {
+        let title = item.title ?? "tool"
+        return isDiff ? title.replacingOccurrences(of: #" \(\d+ → \d+ lines\)$"#, with: "", options: .regularExpression) : title
     }
-    private var miniDiff: String {
-        let lines: [Substring] = item.text.split(separator: "\n")
-        return lines.filter { $0.hasPrefix("+ ") || $0.hasPrefix("- ") }.prefix(3).joined(separator: "\n")
+    private var additions: Int { item.text.split(separator: "\n").filter { $0.hasPrefix("+ ") }.count }
+    private var deletions: Int { item.text.split(separator: "\n").filter { $0.hasPrefix("- ") }.count }
+    private var preview: String? {
+        item.text.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
     }
     private var color: Color {
         switch item.status {
@@ -361,125 +359,105 @@ private struct TimelineToolRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(spacing: 3) {
-                statusCircle
-                if !last { Rectangle().fill(palette.dim.opacity(0.25)).frame(width: 1) }
-            }
-            .frame(width: 20)
-            VStack(alignment: .leading, spacing: 5) {
-                Button { showOutput.toggle() } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title ?? "tool").font(palette.monoSmall).foregroundStyle(palette.text)
-                            .lineLimit(2)
-                        if !isDiff {
-                            Text(preview).font(palette.monoSmall)
-                                .foregroundStyle(item.status == .failed ? palette.error : palette.dim)
-                                .lineLimit(1)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows tool output")
-                if isDiff {
-                    DiffText(text: miniDiff, palette: palette)
-                        .lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(6)
-                        .background(palette.code, in: RoundedRectangle(cornerRadius: 6))
-                }
+        HStack(alignment: .top, spacing: 8) {
+            statusIcon.padding(.top, 12)
+            VStack(alignment: .leading, spacing: 4) {
+                Button { showOutput.toggle() } label: { summaryLabel }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows tool output")
                 if showOutput { ToolBlock(item: item, palette: palette) }
             }
-            .padding(.bottom, 12)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var statusCircle: some View {
-        ZStack {
-            Circle().fill(color.opacity(0.12))
-            if item.status == .running {
-                Circle().stroke(color, lineWidth: 1.5).padding(3)
-            } else {
-                Image(systemName: item.status == .ok ? "checkmark" : item.status == .failed ? "xmark" : "minus")
-                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(color)
+    private var summaryLabel: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Text(summary).foregroundStyle(palette.text).lineLimit(1).truncationMode(.middle)
+                if isDiff {
+                    Text("+\(additions)").foregroundStyle(palette.success)
+                    Text("−\(deletions)").foregroundStyle(palette.error)
+                }
+            }
+            if !isDiff, let preview {
+                Text(preview).foregroundStyle(palette.faint).lineLimit(1)
             }
         }
-        .frame(width: 20, height: 20)
-        .padding(.top, 3)
+        .font(palette.monoSmall)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var statusIcon: some View {
+        Group {
+            if item.status == .running {
+                ProgressView().controlSize(.mini).tint(color)
+            } else {
+                Image(systemName: item.status == .ok ? "checkmark" : item.status == .failed ? "xmark" : "minus")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(color)
+            }
+        }
+        .frame(width: 14, height: 14)
         .accessibilityLabel(item.status?.rawValue ?? "unknown")
     }
 }
 
-/// The agent's plan for a long task: finished steps quiet with a tick, the current one in full weight with
-/// an accent ring, the rest waiting. No strike-through: colour and weight already say it.
+/// A compact current step and progress rule; tap for the complete plan.
 struct PlanCard: View {
     let item: TranscriptItem
     let live: Bool
     let palette: Palette
+    @State private var expanded = false
 
     var body: some View {
-        let steps = Plan.parse(item.text)
-        let done = steps.filter { $0.status == .completed }.count
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Plan").foregroundStyle(palette.dim)
-                Spacer()
-                Text(verbatim: "\(done) of \(steps.count)").foregroundStyle(palette.faint).monospacedDigit()
-            }
-            .font(palette.small.weight(.semibold))
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(palette.dim.opacity(0.2))
-                    Capsule().fill(palette.accent)
-                        .frame(width: geometry.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
+        let steps: [PlanStep] = Plan.parse(item.text)
+        let done: Int = steps.filter { $0.status == .completed }.count
+        let current: PlanStep? = steps.first(where: { $0.status == .inProgress })
+            ?? steps.first(where: { $0.status == .pending }) ?? steps.last
+        return VStack(alignment: .leading, spacing: 6) {
+            Button { expanded.toggle() } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(current?.step ?? "Plan").foregroundStyle(palette.text).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(done)/\(steps.count)").foregroundStyle(palette.faint).monospacedDigit()
+                    }
+                    .font(palette.small)
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(palette.faint.opacity(0.2))
+                            Capsule().fill(palette.accent)
+                                .frame(width: geometry.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
+                        }
+                    }
+                    .frame(height: 3)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .frame(height: 2)
-            ForEach(steps.indices, id: \.self) { index in
-                let step: PlanStep = steps[index]
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: symbol(step.status))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(color(step.status))
-                        .frame(width: 14)
-                        .symbolEffect(.pulse, isActive: live && step.status == .inProgress)
-                    Text(step.step)
-                        .foregroundStyle(textColor(step.status))
-                        .fontWeight(step.status == .inProgress ? .semibold : .regular)
-                        .fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Plan, \(done) of \(steps.count) done")
+            .accessibilityHint(expanded ? "Hide plan steps" : "Show plan steps")
+            if expanded {
+                ForEach(steps.indices, id: \.self) { index in
+                    stepRow(steps[index])
                 }
-                .font(palette.small)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Plan, \(done) of \(steps.count) done")
     }
 
-    private func symbol(_ status: PlanStep.Status) -> String {
-        switch status {
-        case .completed: return "checkmark"
-        case .inProgress: return "circle"
-        case .pending: return "circle"
-        }
-    }
-
-    private func color(_ status: PlanStep.Status) -> Color {
-        switch status {
-        case .completed: return palette.success
-        case .inProgress: return palette.accent
-        case .pending: return palette.faint
-        }
-    }
-
-    private func textColor(_ status: PlanStep.Status) -> Color {
-        switch status {
-        case .completed: return palette.faint
-        case .inProgress: return palette.text
-        case .pending: return palette.dim
+    private func stepRow(_ step: PlanStep) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: step.status == .completed ? "checkmark" : "circle")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(step.status == .inProgress ? palette.accent : palette.faint)
+                .frame(width: 14)
+            Text(step.step)
+                .font(step.status == .inProgress ? palette.small.weight(.semibold) : palette.small)
+                .foregroundStyle(step.status == .completed ? palette.faint : palette.text)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -542,8 +520,6 @@ private struct ItemView: View {
         case .tool:
             if item.isPlan, item.status != .failed {
                 PlanCard(item: item, live: false, palette: palette)
-                    .padding(10)
-                    .background(palette.code, in: RoundedRectangle(cornerRadius: palette.monospaced ? 6 : 14, style: .continuous))
             } else {
                 ToolBlock(item: item, palette: palette)
             }
@@ -597,13 +573,6 @@ private struct ToolBlock: View {
         }
     }
 
-    /// Long output is shown from the end, where the result usually is.
-    private var tail: String {
-        let lines = item.text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count > 40 else { return item.text }
-        return "… \(lines.count - 40) earlier lines\n" + lines.suffix(40).joined(separator: "\n")
-    }
-
     /// Edits and writes show their change as a coloured diff.
     private var showsDiff: Bool {
         let title = item.title ?? ""
@@ -619,15 +588,13 @@ private struct ToolBlock: View {
             .font(palette.monoSmall)
             if !item.text.isEmpty {
                 if showsDiff {
-                    DiffText(text: tail, palette: palette)
+                    DiffText(text: item.text, palette: palette)
                 } else {
-                    Text(tail).font(palette.monoSmall).foregroundStyle(palette.dim).textSelection(.enabled)
+                    Text(item.text).font(palette.monoSmall).foregroundStyle(palette.dim).textSelection(.enabled)
                 }
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.code, in: RoundedRectangle(cornerRadius: palette.monospaced ? 6 : 14, style: .continuous))
     }
 }
 
@@ -637,28 +604,16 @@ private struct ThinkingBlock: View {
     let palette: Palette
     @State private var expanded = false
 
-    private var shown: String {
-        if expanded { return item.text }
-        let lines = item.text.split(separator: "\n", omittingEmptySubsequences: true)
-        return lines.suffix(3).joined(separator: "\n")
-    }
-
     var body: some View {
-        Button {
-            expanded.toggle()
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text("✻").foregroundStyle(palette.faint)
-                    Text(expanded ? "thinking ▾" : "thinking ▸").foregroundStyle(palette.dim)
-                }
-                if !shown.isEmpty {
-                    Text(shown).italic().foregroundStyle(palette.dim).multilineTextAlignment(.leading)
-                }
-            }
-            .font(palette.small)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        Button { expanded.toggle() } label: {
+            Text("Thinking: " + item.text)
+                .italic()
+                .font(palette.small)
+                .foregroundStyle(palette.faint)
+                .multilineTextAlignment(.leading)
+                .lineLimit(expanded ? nil : 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(expanded ? "Hide reasoning" : "Show reasoning")
