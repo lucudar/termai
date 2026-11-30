@@ -148,11 +148,13 @@ extension AppModel {
                     emit: { [weak self] event in await self?.handle(event) },
                     inbox: { [weak self] in await self?.takeQueued() ?? [] })
                 completed = true
+                self.postTaskNotification("Task finished")
             } catch {
                 if error is CancellationError || Task.isCancelled {
                     self.info("^C")
                 } else {
                     self.fail(error.localizedDescription)
+                    self.postTaskNotification("Task failed — open the chat for details")
                     if AppModel.isContextOverflow(error.localizedDescription) {
                         self.info("the conversation no longer fits this model. /compact summarizes it, /new starts fresh")
                     } else if let effort, AppModel.mentionsEffort(error.localizedDescription) {
@@ -307,6 +309,7 @@ extension AppModel {
         pendingApprovalEnvironment = environment ?? currentApprovalEnvironment
         pendingApproval = PendingApproval(summary: summary, detail: detail, rule: rule, call: call)
         scrollTick += 1
+        postTaskNotification("Needs your approval")
         return await withCheckedContinuation { approvalContinuation = $0 }
     }
 
@@ -366,6 +369,11 @@ extension AppModel {
             note("first connection: trusting host key \(SSHKeys.fingerprint(ofOpenSSHKey: new.hostKey))")
         }
         homePlaceAvailable[approvalSelectionKey(for: host, hostKey: new.hostKey)] = true
+        if let index = hosts.firstIndex(where: { $0.id == host.id }) {
+            hosts[index].lastConnectedAt = Date()
+            storage.saveHosts(hosts)
+        }
+        connectionRevision += 1
         connection = new
         connectionHostID = host.id
         connectionAddress = host.address
@@ -377,6 +385,7 @@ extension AppModel {
         if let host = hosts.first(where: { $0.id == connectionHostID }) {
             homePlaceAvailable[approvalSelectionKey(for: host)] = false
         }
+        connectionRevision += 1
         connection = nil
         connectionHostID = nil
         connectionAddress = nil
