@@ -206,6 +206,8 @@ struct FileChangeCard: View {
 struct UnifiedDiffView: View {
     var text: String
     var palette: Palette
+    @State private var visibleWidth: CGFloat = 0
+
     var body: some View {
         let allLines = text.components(separatedBy: "\n")
         let lines = Array(allLines.prefix(600))
@@ -213,24 +215,40 @@ struct UnifiedDiffView: View {
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(lines.indices, id: \.self) { index in
-                        Text(lines[index].isEmpty ? " " : lines[index])
-                            .foregroundStyle(color(lines[index]))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(color(lines[index]).opacity(lines[index].hasPrefix("+") || lines[index].hasPrefix("-") ? 0.10 : 0))
+                        let line = lines[index]
+                        Text(line.isEmpty ? " " : line)
+                            .foregroundStyle(color(line))
+                            // Row tints reach the card edge even when every line is short.
+                            .frame(minWidth: visibleWidth, maxWidth: .infinity, alignment: .leading)
+                            .background(background(line))
                     }
                 }
                 .font(palette.monoSmall).textSelection(.enabled)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
             if allLines.count > 600 {
                 Text("Preview limited to 600 lines; counts include the whole diff.")
                     .font(palette.small).foregroundStyle(palette.dim)
             }
         }
     }
+
+    func isFileHeader(_ line: String) -> Bool {
+        line.hasPrefix("--- a/") || line.hasPrefix("+++ b/") || line == "--- /dev/null" || line == "+++ /dev/null"
+    }
+
     func color(_ line: String) -> Color {
+        if isFileHeader(line) { return palette.faint }
         if line.hasPrefix("+") { return palette.success }
         if line.hasPrefix("-") { return palette.error }
         if line.hasPrefix("@@") { return palette.accent }
         return palette.dim
+    }
+
+    func background(_ line: String) -> Color {
+        if isFileHeader(line) { return .clear }
+        if line.hasPrefix("+") { return palette.success.opacity(0.10) }
+        if line.hasPrefix("-") { return palette.error.opacity(0.10) }
+        return .clear
     }
 }
