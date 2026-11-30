@@ -85,7 +85,15 @@ public struct Agent: Sendable {
                 var started = false
                 // The full history stays in `request`; only the copy sent to the model is trimmed.
                 var outgoing = request
-                outgoing.messages = ContextBudget.trimToolResults(request.messages, limit: contextTokens)
+                // Keep at least half the window for input; cap Anthropic's requested output to the
+                // same reserve on small-context models instead of promising more than can fit.
+                let reserve = min(max(0, request.maxTokens), max(0, contextTokens / 2))
+                if outgoing.format == .anthropic { outgoing.maxTokens = reserve }
+                outgoing.messages = ContextBudget.trimToolResults(request.messages, limit: contextTokens,
+                                                                  tools: request.tools, outputReserve: reserve)
+                guard ContextBudget.estimate(outgoing.messages, tools: request.tools) <= contextTokens - reserve else {
+                    throw StreamError(message: "the latest turn, system prompt and tools exceed the context window; compact the conversation or use a larger model")
+                }
 
                 do {
                     for try await event in client.streamChat(outgoing) {
