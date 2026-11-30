@@ -110,9 +110,11 @@ extension AppModel {
     }
 
     func deleteSession(_ id: UUID) {
+        guard !changesBusy else { return }
         if id == session.id {
             guard !isRunning else { return info("busy. ^C stops the current run") }
             session = Session()
+            refreshChanges()
             usageLine = nil
             lastInputTokens = 0
             contextHintShown = false
@@ -268,13 +270,15 @@ extension AppModel {
         profiles = [profile]
         hosts = [host]
         settings = AppSettings(activeProfileID: profile.id, activeModel: profile.defaultModel, activeHostID: host.id,
-                               themeID: UserDefaults.standard.string(forKey: "theme") ?? Theme.desktop.id, effort: .high)
+                               themeID: UserDefaults.standard.string(forKey: "theme") ?? Theme.graphite.id, effort: .high)
         let now = Date()
         recentSessions = [
             SessionSummary(id: UUID(), title: "the api on web1 returns 500, fix it", updatedAt: now),
             SessionSummary(id: UUID(), title: "add rate limiting to /login", updatedAt: now.addingTimeInterval(-3_600)),
             SessionSummary(id: UUID(), title: "why is the nightly backup slow", updatedAt: now.addingTimeInterval(-86_400 * 2)),
         ]
+        homeGitStatuses[homePlaceKey] = GitFileStatus(branch: "main", badges: ["config.py": "M", ".env": "M"])
+        homePlaceAvailable[homePlaceKey] = true
         if home { return }
         session = Session(title: "the api on web1 returns 500, fix it", messages: [ChatMessage(role: .user, content: "demo")])
         lastInputTokens = 8_200
@@ -291,9 +295,14 @@ extension AppModel {
         let title = "edit web1:config.py (1 → 1 lines)"
         let diff = "- url = os.environ['DATABASE_URL']\n+ url = os.environ.get('DATABASE_URL') or os.environ['DB_URL']"
         if withApproval {
-            append(.tool, "", title: title, status: .running)
+            append(.tool, diff, title: title, status: .ok)
             isRunning = true
-            pendingApproval = PendingApproval(summary: title, detail: diff)
+            runStart = Date().addingTimeInterval(-14)
+            let command = "sudo systemctl restart app\ncurl -s localhost:8000/health"
+            let args: [String: String] = ["command": command, "reason": "Restart so the fix in config.py takes effect, then check that /health answers."]
+            let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data()
+            let call = ToolCall(id: "demo-approval", name: "ssh_exec", arguments: String(decoding: data, as: UTF8.self))
+            pendingApproval = PendingApproval(summary: command, call: call)
         } else {
             append(.tool, diff, title: title, status: .ok)
             append(.tool, "{\"ok\": true}", title: "ssh web1:app $ sudo systemctl restart app && curl -s localhost:8000/health", status: .ok)
