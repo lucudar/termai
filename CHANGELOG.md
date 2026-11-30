@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+- **Chat redesign**: accent-folder shell hero, quietly cached SSH Git branch/uncommitted counts, starter cards, recent chats with All chats, and a connection dot in the place pill.
+- **Activity timeline** with per-action state, output/error previews, three-line mini diffs and expandable tool output; plans have a thin progress bar. Live groups show elapsed time and remain collapsible.
+- **Queue and composer**: removable dashed Next chips use the existing inbox, compact model/effort and permission/context controls with 44-point targets, and an outlined Stop while working (Return or the queue button adds another prompt).
+- **Approval bottom card**: full scrollable commands and edit previews, advisory risk tags, agent explanations when provided, scoped Always or an explicit disabled row, Allow once/Deny and the existing typed y/n/a or redirect flow. Risk hints never grant permission.
+- Offline `-demoActivity` (also CI's activity screenshot), `-demoApproval`, `-demoHome` and `-demoQueue` cover the redesigned states.
+
+- **Files tab** between Chat and Terminal: browse the SSH project or This iPhone, folders first with sizes, breadcrumbs, Up, refresh and recoverable errors. SSH Git projects show a branch/change chip and status badges. Numbered UTF-8 previews are capped at 200 KB, with attachment-to-chat and open-in-Terminal actions.
+- **Changes** from the composer chip or chat toolbar: per-session/per-turn file-tool snapshots, collapsible unified diffs, +/- counts, confirmed undo of the last turn or all changes, and model-visible reversion notes. Undo protects external edits and skips binary/unreadable/over-512-KB snapshots. New sidecars preserve the saved Session format; shell/MCP edits are not tracked.
+- **Commit & push** on SSH Git projects, with a prefilled message, explicit confirmation, literal/quoted tracked paths, a clean-index check and visible output/errors. Undo history survives commits and failed pushes.
+- Offline `-demoFiles` and `-demoChanges` screenshots; CI now captures Graphite and Frost too.
+
 ## 0.6.0
 
 - **Graphite**, the new default theme: cool graphite with an ice-cyan accent kept for the main action, flat background, neutral prompt bubbles. **Frost** is its light twin. A theme still on Desktop Dark moves to Graphite once; Settings switches back.
