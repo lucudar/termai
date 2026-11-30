@@ -319,11 +319,11 @@ public struct OpenAIClient: ChatStreaming {
 
     /// Model IDs advertised by the endpoint's `/models`.
     public func listModels(baseURL: String, apiKey: String, authScheme: AuthScheme = .bearer,
-                           headers: [HTTPHeader] = [], format: APIFormat = .openAI) async throws -> [String] {
+                           headers: [HTTPHeader] = [], format: APIFormat = .openAI, timeout: TimeInterval = 30) async throws -> [String] {
         // Anthropic pages /models at 20 entries unless asked for more.
         let path = format == .anthropic ? "/models?limit=1000" : "/models"
         var urlRequest = URLRequest(url: try Self.endpoint(baseURL, path))
-        urlRequest.timeoutInterval = 30
+        urlRequest.timeoutInterval = timeout
         Self.authorize(&urlRequest, apiKey: apiKey, scheme: authScheme,
                        headers: format == .anthropic ? AnthropicClient.versioned(headers) : headers)
         let (status, body) = try await HTTP.collect(urlRequest)
