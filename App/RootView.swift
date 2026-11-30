@@ -23,6 +23,7 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
+        .safeAreaInset(edge: .bottom) { ChatDeletionBanner() }
         .disabled(model.changesBusy)
         .minimizingTabBar()
         // Dragging any list or transcript puts the keyboard away, so the tab bar is never stuck under it.
