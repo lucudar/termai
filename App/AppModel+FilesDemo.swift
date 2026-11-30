@@ -15,7 +15,7 @@ extension AppModel {
     static var demoFileEntries: [FileEntry] {
         [FileEntry(name: "app", isDirectory: true), FileEntry(name: "tests", isDirectory: true),
          FileEntry(name: "config.py", isDirectory: false, size: 1230), FileEntry(name: ".env", isDirectory: false, size: 214),
-         FileEntry(name: "requirements.txt", isDirectory: false, size: 380), FileEntry(name: "README.md", isDirectory: false, size: 2400)]
+         FileEntry(name: "requirements.txt", isDirectory: false, size: 380), FileEntry(name: "README.md", isDirectory: false, size: 2400), FileEntry(name: "Dockerfile", isDirectory: false)]
     }
 
     func loadFilesChangesDemo() {
