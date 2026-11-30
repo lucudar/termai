@@ -122,9 +122,24 @@ build_ipa() {
 
 # A public download that does not expire, unlike workflow artifacts. The versioned IPA gets a new name
 # every build, so a phone's Downloads folder cannot mix it up with an older one.
+# Branch builds have a stable install/review URL, without touching the public main download.
+release_tag() {
+    if on_main; then
+        printf %s latest
+    elif [[ "${GITHUB_REF:-}" == refs/heads/* ]]; then
+        local branch=${GITHUB_REF#refs/heads/}
+        printf 'preview-%s' "${branch//\//-}"
+    else
+        return 1
+    fi
+}
+
 publish_release() {
-    local short
+    local short tag title stale asset
+    tag=$(release_tag) || return 0
     short=$(short_sha)
+    title="TermAI $APP_VERSION ($APP_BUILD) · $short"
+    if ! on_main; then title="$tag · $title"; fi
     {
         printf 'TermAI %s (%s), unsigned IPA built from %s (run %s).\n\n%s\n\n' \
             "$APP_VERSION" "$APP_BUILD" "$short" "${GITHUB_RUN_NUMBER:-?}" "${MESSAGE:-}"
@@ -136,12 +151,31 @@ publish_release() {
         cat out/build-info.txt
         printf '```\n'
     } > notes.md
-    gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" 2> /dev/null || true
-    sleep 3
-    gh release create latest out/TermAI-unsigned.ipa "out/$IPA_NAME" out/build-info.txt \
-        --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-        --title "TermAI $APP_VERSION ($APP_BUILD) · $short" --notes-file notes.md --prerelease \
-        || fail "Publishing the latest release"
+    # Move the tag without deleting either tag or release. Failure/cancellation keeps the old download.
+    git push -f origin "$GITHUB_SHA:refs/tags/$tag" || fail "Moving the $tag tag"
+    if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+        # Upload before editing notes or retiring assets. Never remove the public release on failure.
+        gh release upload "$tag" "out/$IPA_NAME" out/TermAI-unsigned.ipa out/build-info.txt \
+            --clobber --repo "$GITHUB_REPOSITORY" || fail "Uploading the $tag release"
+        gh release edit "$tag" --title "$title" --notes-file notes.md --prerelease \
+            --repo "$GITHUB_REPOSITORY" || fail "Updating the $tag release"
+        stale=$(gh release view "$tag" --json assets --jq '.assets[].name' --repo "$GITHUB_REPOSITORY") \
+            || fail "Listing the $tag release assets"
+        while IFS= read -r asset; do
+            case "$asset" in
+                TermAI-unsigned.ipa|"$IPA_NAME") ;;
+                TermAI-*.ipa)
+                    gh release delete-asset "$tag" "$asset" --yes --repo "$GITHUB_REPOSITORY" \
+                        || fail "Removing stale $tag asset $asset"
+                    ;;
+            esac
+        done <<< "$stale"
+    else
+        gh release create "$tag" "out/$IPA_NAME" out/TermAI-unsigned.ipa out/build-info.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$title" --notes-file notes.md --prerelease \
+            || fail "Publishing the $tag release"
+    fi
 }
 
 # The app's MCP client against a real server (DeepWiki, no sign-in): lists the tools and calls one.
@@ -213,14 +247,16 @@ print(next(d["udid"] for k in keys for d in runtimes[k] if d["name"].startswith(
     sleep 45
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
-    for theme in desktop dark crt-green crt-amber light; do shoot "$udid" "$theme" -theme "$theme"; done
+    for theme in graphite frost desktop dark crt-green crt-amber light; do shoot "$udid" "$theme" -theme "$theme"; done
     shoot "$udid" home -demoHome
-    shoot "$udid" activity -demoExpanded
+    shoot "$udid" activity -demoActivity
     shoot "$udid" chats -demoChats
     shoot "$udid" approval -demoApproval
-    shoot "$udid" settings -demoSettings
+    shoot "$udid" settings -demoSettings -demoSettingsRules
     shoot "$udid" terminal -demoTerminal
     shoot "$udid" connectors -demoConnectors
+    shoot "$udid" files -demoFiles
+    shoot "$udid" changes -demoChanges
 }
 
 case "${1:-}" in
@@ -231,14 +267,15 @@ ipa)
     select_xcode
     core_tests macos
     build_ipa
-    if on_main; then publish_release; fi
+    publish_release
     mcp_live_check
-    if screenshots; then
-        if on_main && ls shots/*.png > /dev/null 2>&1; then
-            gh release upload latest shots/*.png --clobber --repo "$GITHUB_REPOSITORY" || echo "could not add the screenshots"
-        fi
-    else
+    if ! screenshots; then
         echo "::warning::Simulator screenshots failed; the IPA is fine"
+    fi
+    # Even a partially successful simulator pass can provide useful screenshots.
+    tag=$(release_tag) || tag=
+    if [ -n "$tag" ] && ls shots/*.png > /dev/null 2>&1; then
+        gh release upload "$tag" shots/*.png --clobber --repo "$GITHUB_REPOSITORY" || echo "could not add the screenshots"
     fi
     ;;
 *)

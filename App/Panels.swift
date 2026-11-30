@@ -14,30 +14,28 @@ struct EmptyChatView: View {
 
     var body: some View {
         let palette = model.palette
-        VStack(alignment: .leading, spacing: 0) {
-            Spacer(minLength: 24)
-            if model.profiles.isEmpty {
-                setup(palette)
-            } else {
-                place(palette)
-                    .padding(.bottom, 18)
-                starters(palette)
-                if !recents.isEmpty {
-                    recentList(palette)
-                        .padding(.top, 22)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if model.profiles.isEmpty {
+                    setup(palette)
+                } else {
+                    place(palette).padding(.bottom, 18)
+                    starters(palette)
+                    recentList(palette).padding(.top, 16)
+                }
+                if let status = model.homeStatus {
+                    Text(status.text)
+                        .font(palette.small)
+                        .foregroundStyle(status.kind == .error ? palette.error : palette.dim)
+                        .lineLimit(5)
+                        .padding(.top, 14)
                 }
             }
-            if let status = model.homeStatus {
-                Text(status.text)
-                    .font(palette.small)
-                    .foregroundStyle(status.kind == .error ? palette.error : palette.dim)
-                    .lineLimit(5)
-                    .padding(.top, 14)
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 36)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .contentShape(Rectangle())
         .onTapGesture { Keyboard.hide() }
     }
@@ -58,6 +56,7 @@ struct EmptyChatView: View {
                     .font(palette.bold)
                     .foregroundStyle(palette.onAccent)
                     .padding(.horizontal, 6)
+                    .frame(minHeight: 44)
             }
             .glassButton(prominent: true)
             .tint(palette.accent)
@@ -67,64 +66,98 @@ struct EmptyChatView: View {
         }
     }
 
-    /// `web1:~/app` and a block cursor, then the address and what the folder means.
+    /// The environment and folder are separate runs so only the folder carries the accent.
     private func place(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 3) {
-                Text(model.promptPlace)
-                    .font(palette.prompt)
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(palette.accent)
-                    .frame(width: 13, height: 27)
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 10) {
+            (Text(model.promptHost + ":").foregroundColor(palette.text)
+             + Text(model.promptFolder).foregroundColor(palette.accent)
+             + Text(" ❯").foregroundColor(palette.accent))
+                .font(palette.prompt)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if let status = model.homeGitStatus {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.branch")
+                    Text(status.branch).lineLimit(1)
+                    Text("·")
+                    Text("\(status.badges.count) uncommitted")
+                        .foregroundStyle(palette.warning)
+                }
+                .font(palette.monoSmall)
+                .foregroundStyle(palette.dim)
+            } else {
+                Text(model.placeDetail)
+                    .font(palette.small)
+                    .foregroundStyle(palette.dim)
+                    .lineLimit(2)
             }
-            Text(model.placeDetail)
-                .font(palette.small)
-                .foregroundStyle(palette.faint)
-                .lineLimit(2)
         }
         .accessibilityElement(children: .combine)
     }
 
     private func starters(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: palette.monospaced ? 2 : 8) {
-            ForEach(model.starters, id: \.self) { starter in
-                Button {
-                    model.input = starter
-                    model.submit()
-                } label: {
-                    if palette.monospaced {
-                        HStack(spacing: 8) {
-                            Text("❯").foregroundStyle(palette.accent)
-                            Text(starter.lowercased()).foregroundStyle(palette.text)
-                        }
-                        .font(palette.small)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    } else {
-                        Text(starter)
-                            .font(palette.small)
-                            .foregroundStyle(palette.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(palette.surface, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                }
-                .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("START WITH").font(palette.small).foregroundStyle(palette.dim)
+            ForEach(model.starters.indices, id: \.self) { index in
+                starterCard(model.starters[index], index: index, palette: palette)
             }
         }
     }
 
+    private func starterCard(_ title: String, index: Int, palette: Palette) -> some View {
+        Button {
+            model.input = title
+            model.submit()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: starterIcon(index))
+                    .font(.system(size: 16))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 36, height: 36)
+                    .background(palette.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(palette.small.weight(.medium)).foregroundStyle(palette.text)
+                    Text(starterSubtitle(index)).font(palette.small).foregroundStyle(palette.dim)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func starterIcon(_ index: Int) -> String {
+        switch index {
+        case 0: return "magnifyingglass"
+        case 1: return "plus.forwardslash.minus"
+        default: return "checkmark"
+        }
+    }
+
+    private func starterSubtitle(_ index: Int) -> String {
+        if model.activeHost?.workingDirectory != nil {
+            switch index {
+            case 0: return model.isDemoMode ? "Reads the service log and the failing code" : "Explore the files and entry points"
+            case 1: return "Review the diff before making a change"
+            default: return "Add coverage and run the tests"
+            }
+        }
+        return ["Start with a useful task", "Explore what is here", "Get a clear explanation"][min(index, 2)]
+    }
+
     private func recentList(_ palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Recent")
-                .font(palette.small.weight(.semibold))
-                .foregroundStyle(palette.faint)
-                .padding(.bottom, 4)
+            HStack {
+                Text("Recent").foregroundStyle(palette.dim)
+                Spacer()
+                Button("All chats") { model.showChats() }
+                    .foregroundStyle(palette.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .font(palette.small.weight(.semibold))
             ForEach(recents) { summary in
                 Button {
                     model.openSession(summary.id)
@@ -139,7 +172,7 @@ struct EmptyChatView: View {
                             .monospacedDigit()
                     }
                     .font(palette.small)
-                    .padding(.vertical, 9)
+                    .frame(minHeight: 44)
                     .overlay(alignment: .top) {
                         Rectangle().fill(palette.text.opacity(0.08)).frame(height: 0.5)
                     }
@@ -174,6 +207,7 @@ extension AppModel {
                     "Explain what a shell command does"]
         }
         if let directory = host.workingDirectory, !directory.isEmpty {
+            if isDemoMode { return ["Find why /health returns 500", "Review my uncommitted changes", "Write tests for config.py"] }
             return ["Explain how this project is laid out", "Review my uncommitted changes", "Find and fix failing tests"]
         }
         return ["How much disk and memory is free?", "Are any services failing?", "Show recent errors in the system log"]
@@ -268,10 +302,13 @@ struct ChatsView: View {
     @Environment(\.dismiss) var dismiss
     @State var query = ""
 
+    @State var results: [SessionSummary] = []
+    @State var pageSize = 60
+    @State var hasMore = false
+    @State var searching = false
+
     private var sessions: [SessionSummary] {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return model.recentSessions }
-        return model.recentSessions.filter { $0.title.localizedCaseInsensitiveContains(text) }
+        results.filter { model.pendingDeletedChats[$0.id] == nil }
     }
 
     var body: some View {
@@ -286,11 +323,12 @@ struct ChatsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 // Plain colours: the hierarchical styles take the button's tint inside a List.
                                 Text(summary.title)
-                                    .foregroundStyle(Color.primary)
-                                    .lineLimit(1)
+                                    .font(model.palette.font)
+                                    .foregroundStyle(model.palette.text)
+                                    .lineLimit(3)
                                 Text(summary.updatedAt.formatted(.relative(presentation: .named)))
-                                    .font(.caption)
-                                    .foregroundStyle(Color.secondary)
+                                    .font(model.palette.small)
+                                    .foregroundStyle(model.palette.dim)
                             }
                             Spacer(minLength: 8)
                             if summary.id == model.session.id {
@@ -301,17 +339,26 @@ struct ChatsView: View {
                     }
                 }
                 .onDelete { offsets in
-                    let ids = offsets.map { sessions[$0].id }
+                    let ids: [UUID] = offsets.map { sessions[$0].id }
                     ids.forEach { model.deleteSession($0) }
                 }
+                if hasMore {
+                    Button("Show more") { pageSize += 60 }
+                        .font(model.palette.font)
+                        .disabled(searching)
+                }
+                if searching { ProgressView("Searching chats…") }
             }
+            .safeAreaInset(edge: .bottom) { ChatDeletionBanner() }
             .overlay {
-                if sessions.isEmpty {
+                if sessions.isEmpty && !searching {
                     ContentUnavailableView(query.isEmpty ? "No chats yet" : "No chats match",
                                            systemImage: "bubble.left.and.bubble.right")
                 }
             }
-            .searchable(text: $query, prompt: "Search chats")
+            .searchable(text: $query, prompt: "Search titles and messages")
+            .onChange(of: query) { _, _ in pageSize = 60 }
+            .task(id: "\(query)|\(pageSize)|\(model.chatsRevision)") { await search() }
             .navigationTitle("Chats")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -330,6 +377,59 @@ struct ChatsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @MainActor
+    private func search() async {
+        searching = true
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let limit = pageSize + 1
+        let directory = model.storage.directory
+        let excluded = Set(model.pendingDeletedChats.keys)
+        if model.isDemoMode {
+            results = model.recentSessions.filter { text.isEmpty || $0.title.localizedCaseInsensitiveContains(text) }
+            hasMore = false
+            searching = false
+            return
+        }
+        // Debounce typing; a separate Storage avoids sharing JSONEncoder/Decoder across actors.
+        do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+        let worker = Task.detached(priority: .userInitiated) { () -> ([SessionSummary], [String]) in
+            let reader = Storage(directory: directory)
+            let found = reader.sessionSummaries(query: text, limit: limit, excluding: excluded,
+                                               isCancelled: { Task.isCancelled })
+            return (found, reader.takeLoadWarnings())
+        }
+        let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        guard !Task.isCancelled else { return }
+        results = Array(result.0.prefix(pageSize))
+        hasMore = result.0.count > pageSize
+        searching = false
+        for warning in result.1 { model.fail(warning) }
+    }
+
+}
+
+/// Kept outside the sheet too, so dismissing Chats does not lose the Undo action.
+struct ChatDeletionBanner: View {
+    @Environment(AppModel.self) var model
+
+    var body: some View {
+        if !model.pendingDeletedChats.isEmpty {
+            HStack(spacing: 12) {
+                Text(model.pendingDeletedChats.count == 1 ? "Chat deleted" : "Chats deleted")
+                    .foregroundStyle(model.palette.text)
+                Text("·").foregroundStyle(model.palette.dim)
+                Button("Undo") { model.undoChatDeletion() }
+                    .foregroundStyle(model.palette.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .font(model.palette.font)
+            .padding(.horizontal, 16)
+            .liquidGlass(in: Capsule())
+            .padding(8)
+            .accessibilityElement(children: .contain)
+        }
     }
 }
 

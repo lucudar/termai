@@ -7,7 +7,7 @@ public enum ShellCommand {
     /// `command` run in `directory`, followed by a marker line with the exit code and the new directory.
     public static func wrap(_ command: String, in directory: String?) -> String {
         var lines: [String] = []
-        if let directory, !directory.isEmpty { lines.append("cd \(quotePath(directory)) 2>/dev/null || cd") }
+        if let directory, !directory.isEmpty { lines.append("cd \(quotePath(directory)) 2>/dev/null || { printf '%s\\n' \(Shell.quote("folder \(directory) no longer exists or is inaccessible")); exit 1; }") }
         lines.append(command)
         lines.append(#"printf '\n\036%s\036%s\n' "$?" "$(pwd)""#)
         return lines.joined(separator: "\n")
@@ -76,36 +76,45 @@ public struct WorkspaceShell {
                 let target = args.first ?? "~"
                 let path = Self.relative(target, from: directory)
                 var isDirectory: ObjCBool = false
-                guard files.fileExists(atPath: url(path).path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                guard files.fileExists(atPath: try url(path).path, isDirectory: &isDirectory), isDirectory.boolValue else {
                     return ("cd: \(target): no such directory", 1, directory)
                 }
                 return ("", 0, path)
             case "ls":
                 let path = Self.relative(args.first ?? ".", from: directory)
                 var isDirectory: ObjCBool = false
-                guard files.fileExists(atPath: url(path).path, isDirectory: &isDirectory) else {
+                guard files.fileExists(atPath: try url(path).path, isDirectory: &isDirectory) else {
                     return ("ls: \(args.first ?? "."): no such file or directory", 1, directory)
                 }
                 guard isDirectory.boolValue else { return ((args.first ?? path), 0, directory) }
-                let names = try files.contentsOfDirectory(atPath: url(path).path)
+                let names = try files.contentsOfDirectory(atPath: try url(path).path)
                     .filter { flags.contains("-a") || !$0.hasPrefix(".") }
                     .sorted { $0.lowercased() < $1.lowercased() }
-                let shown = names.map { name -> String in
+                let shown = try names.map { name -> String in
                     var isFolder: ObjCBool = false
-                    files.fileExists(atPath: url(path).appendingPathComponent(name).path, isDirectory: &isFolder)
+                    files.fileExists(atPath: try url(path + "/" + name).path, isDirectory: &isFolder)
                     return isFolder.boolValue ? name + "/" : name
                 }
                 return (shown.joined(separator: flags.contains("-l") || flags.contains("-1") ? "\n" : "  "), 0, directory)
             case "cat", "head", "tail":
-                guard !args.isEmpty else { return ("\(name): missing file", 1, directory) }
+                if name == "cat", args.isEmpty { return ("cat: missing file", 1, directory) }
                 var count = 10
-                if let index = words.firstIndex(of: "-n"), index + 1 < words.count, let value = Int(words[index + 1]) {
-                    count = value
+                var paths = name == "cat" ? args : words
+                if name != "cat" {
+                    if let index = paths.firstIndex(of: "-n") {
+                        guard index + 1 < paths.count, let value = Int(paths[index + 1]), value >= 0 else {
+                            return ("usage: \(name) [-n nonnegative-count] <file>", 1, directory)
+                        }
+                        count = value
+                        paths.removeSubrange(index...index + 1)
+                    }
+                    guard !paths.isEmpty, !paths.contains(where: { $0.hasPrefix("-") }) else {
+                        return ("usage: \(name) [-n nonnegative-count] <file>", 1, directory)
+                    }
                 }
-                let paths = name == "cat" ? args : args.filter { Int($0) == nil }
                 var parts: [String] = []
                 for argument in paths {
-                    let text = try String(contentsOf: url(Self.relative(argument, from: directory)), encoding: .utf8)
+                    let text = try String(contentsOf: try url(Self.relative(argument, from: directory)), encoding: .utf8)
                     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
                     switch name {
                     case "head": parts.append(lines.prefix(count).joined(separator: "\n"))
@@ -117,14 +126,14 @@ public struct WorkspaceShell {
             case "mkdir":
                 guard !args.isEmpty else { return ("mkdir: missing directory", 1, directory) }
                 for argument in args {
-                    try files.createDirectory(at: url(Self.relative(argument, from: directory)),
+                    try files.createDirectory(at: try url(Self.relative(argument, from: directory)),
                                               withIntermediateDirectories: true)
                 }
                 return ("", 0, directory)
             case "touch":
                 guard !args.isEmpty else { return ("touch: missing file", 1, directory) }
                 for argument in args {
-                    let target = url(Self.relative(argument, from: directory))
+                    let target = try url(Self.relative(argument, from: directory))
                     if !files.fileExists(atPath: target.path) { try Data().write(to: target) }
                 }
                 return ("", 0, directory)
@@ -134,22 +143,24 @@ public struct WorkspaceShell {
                     let path = Self.relative(argument, from: directory)
                     guard !path.isEmpty else { return ("rm: refusing to remove the workspace", 1, directory) }
                     var isDirectory: ObjCBool = false
-                    guard files.fileExists(atPath: url(path).path, isDirectory: &isDirectory) else {
+                    guard files.fileExists(atPath: try url(path).path, isDirectory: &isDirectory) else {
                         return ("rm: \(argument): no such file or directory", 1, directory)
                     }
                     if isDirectory.boolValue, !(flags.contains("-r") || flags.contains("-rf") || flags.contains("-R")) {
                         return ("rm: \(argument): is a directory (use rm -r)", 1, directory)
                     }
-                    try files.removeItem(at: url(path))
+                    try files.removeItem(at: try url(path))
                 }
                 return ("", 0, directory)
             case "mv", "cp":
                 guard args.count == 2 else { return ("usage: \(name) <from> <to>", 1, directory) }
-                let source = url(Self.relative(args[0], from: directory))
-                var target = url(Self.relative(args[1], from: directory))
+                let sourcePath = Self.relative(args[0], from: directory)
+                guard !sourcePath.isEmpty else { return ("\(name): refusing to move or copy the workspace", 1, directory) }
+                let source = try url(sourcePath)
+                var target = try url(Self.relative(args[1], from: directory))
                 var isDirectory: ObjCBool = false
                 if files.fileExists(atPath: target.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                    target = target.appendingPathComponent(source.lastPathComponent)
+                    target = try url(Self.relative(args[1], from: directory) + "/" + source.lastPathComponent)
                 }
                 if name == "mv" {
                     try files.moveItem(at: source, to: target)
@@ -160,7 +171,7 @@ public struct WorkspaceShell {
             case "echo":
                 if let index = words.firstIndex(where: { $0 == ">" || $0 == ">>" }), index + 1 < words.count {
                     let text = words[..<index].joined(separator: " ") + "\n"
-                    let target = url(Self.relative(words[index + 1], from: directory))
+                    let target = try url(Self.relative(words[index + 1], from: directory))
                     if words[index] == ">>", let handle = try? FileHandle(forWritingTo: target) {
                         handle.seekToEndOfFile()
                         handle.write(Data(text.utf8))
@@ -180,8 +191,11 @@ public struct WorkspaceShell {
         }
     }
 
-    func url(_ relativePath: String) -> URL {
-        relativePath.split(separator: "/").reduce(root) { $0.appendingPathComponent(String($1)) }
+    func url(_ relativePath: String) throws -> URL {
+        _ = try WorkspacePath.resolve(relativePath, in: root)
+        // Validate the physical target, but preserve terminal unlink/move semantics for internal
+        // symlinks: `rm link` removes the link, not the directory it points to.
+        return relativePath.isEmpty ? root : root.appendingPathComponent(relativePath).standardizedFileURL
     }
 
     /// `path` resolved against `directory`, as a path inside the workspace ("" is its top).

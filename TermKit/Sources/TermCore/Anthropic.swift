@@ -5,6 +5,7 @@ import FoundationNetworking
 
 /// An error the gateway reported in the middle of a streamed answer.
 public struct StreamError: LocalizedError, Equatable {
+    static let incomplete = StreamError(message: "the connection closed before the answer finished")
     public var message: String
     public var errorDescription: String? { message }
 }
@@ -238,6 +239,7 @@ public struct AnthropicClient: ChatStreaming {
                 do {
                     let urlRequest = try Self.urlRequest(for: request)
                     var parser = SSEParser()
+                    var completion = StreamCompletion()
                     var state = StreamState()
                     var status = 0
                     var errorBody = Data()
@@ -251,12 +253,14 @@ public struct AnthropicClient: ChatStreaming {
                                 continue
                             }
                             for payload in parser.feed(data) {
+                                try completion.observe(payload, anthropic: true)
                                 for event in try Self.decode(payload, state: &state) { continuation.yield(event) }
                             }
                         }
                     }
                     try Task.checkCancellation()
                     guard (200..<300).contains(status) else { throw APIError.from(status: status, body: errorBody) }
+                    try completion.validate()
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

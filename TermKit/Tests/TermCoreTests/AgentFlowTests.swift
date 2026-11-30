@@ -81,7 +81,7 @@ final class AgentFlowTests: XCTestCase {
         XCTAssertFalse(rule.matches(call("write_file", #"{"path":"git status"}"#)))
 
         XCTAssertEqual(ApprovalRule.suggested(for: call("ssh_exec", #"{"command":"ls -la /srv"}"#))?.value, "ls")
-        XCTAssertEqual(ApprovalRule.suggested(for: call("ssh_exec", #"{"command":"npm -v"}"#))?.value, "npm")
+        XCTAssertNil(ApprovalRule.suggested(for: call("ssh_exec", #"{"command":"npm -v"}"#)))
         for broad in ["sudo reboot", "rm -rf build", "bash -c 'x'", "FOO=1 make", "ls | wc -l", ""] {
             let json = String(decoding: try JSONSerialization.data(withJSONObject: ["command": broad]), as: UTF8.self)
             XCTAssertNil(ApprovalRule.suggested(for: call("ssh_exec", json)), broad)

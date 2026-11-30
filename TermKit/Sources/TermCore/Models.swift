@@ -181,10 +181,12 @@ public struct SSHHost: Codable, Identifiable, Equatable, Sendable {
     public var workingDirectory: String?
     /// Project folders used lately, newest first.
     public var recentDirectories: [String]?
+    /// Last successful SSH connection; absent in older saved hosts.
+    public var lastConnectedAt: Date?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, username: String,
                 auth: Auth = .password, trustedHostKey: String? = nil, workingDirectory: String? = nil,
-                recentDirectories: [String]? = nil) {
+                recentDirectories: [String]? = nil, lastConnectedAt: Date? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -194,6 +196,7 @@ public struct SSHHost: Codable, Identifiable, Equatable, Sendable {
         self.trustedHostKey = trustedHostKey
         self.workingDirectory = workingDirectory
         self.recentDirectories = recentDirectories
+        self.lastConnectedAt = lastConnectedAt
     }
 
     public mutating func remember(directory: String) {
@@ -357,11 +360,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var effort: Effort?
     /// New sessions go back to the gateway's default model and effort.
     public var alwaysStartWithDefault: Bool?
+    /// Opt-in local task notifications. Nil in pre-0.7 settings means off.
+    public var notificationsEnabled: Bool?
+    /// Multiplies the base font before system Dynamic Type scaling. Nil means 1.0.
+    public var textSizeMultiplier: Double?
 
     public init(activeProfileID: UUID? = nil, activeModel: String? = nil, activeHostID: UUID? = nil,
                 themeID: String = Theme.desktop.id, fontSize: Double = 15,
                 approvalMode: ApprovalMode = .ask, systemPrompt: String = "",
-                effort: Effort? = nil, alwaysStartWithDefault: Bool? = nil) {
+                effort: Effort? = nil, alwaysStartWithDefault: Bool? = nil,
+                notificationsEnabled: Bool? = nil, textSizeMultiplier: Double? = nil) {
         self.activeProfileID = activeProfileID
         self.activeModel = activeModel
         self.activeHostID = activeHostID
@@ -371,5 +379,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.systemPrompt = systemPrompt
         self.effort = effort
         self.alwaysStartWithDefault = alwaysStartWithDefault
+        self.notificationsEnabled = notificationsEnabled
+        self.textSizeMultiplier = textSizeMultiplier
     }
 }

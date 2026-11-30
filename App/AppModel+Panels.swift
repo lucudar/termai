@@ -19,6 +19,7 @@ extension AppModel {
         } else {
             profiles.append(profile)
         }
+        gatewayStatuses.removeValue(forKey: profile.id)
         storage.saveProfiles(profiles)
         secrets.setSecret(apiKey, for: profile.secretKey)
         if settings.activeProfileID == nil || profiles.count == 1 {
@@ -43,6 +44,7 @@ extension AppModel {
     func deleteProfile(_ profile: Profile) {
         profiles.removeAll { $0.id == profile.id }
         storage.saveProfiles(profiles)
+        gatewayStatuses.removeValue(forKey: profile.id)
         secrets.setSecret(nil, for: profile.secretKey)
         if settings.activeProfileID == profile.id {
             update {
@@ -58,6 +60,10 @@ extension AppModel {
     func saveHost(_ host: SSHHost, secret: String, passphrase: String) {
         let isFirst = hosts.isEmpty
         var host = host
+        if let previous = hosts.first(where: { $0.id == host.id }),
+           previous.address != host.address || previous.trustedHostKey != host.trustedHostKey {
+            host.lastConnectedAt = nil
+        }
         if let directory = host.workingDirectory, !directory.isEmpty { host.remember(directory: directory) }
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
             hosts[index] = host
@@ -89,7 +95,22 @@ extension AppModel {
     }
 
     func refreshRecents() {
-        recentSessions = Array(storage.sessionSummaries().prefix(60))
+        guard !isDemoMode else { return }
+        recentsTask?.cancel()
+        let directory = storage.directory
+        let excluded = Set(pendingDeletedChats.keys)
+        recentsTask = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) { () -> ([SessionSummary], [String]) in
+                let reader = Storage(directory: directory)
+                let summaries = reader.sessionSummaries(limit: 60, excluding: excluded, isCancelled: { Task.isCancelled })
+                return (summaries, reader.takeLoadWarnings())
+            }
+            let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            guard !Task.isCancelled, let self else { return }
+            self.recentSessions = result.0.filter { self.pendingDeletedChats[$0.id] == nil }
+            for warning in result.1 { self.fail(warning) }
+            self.showStorageWarnings()
+        }
     }
 
     func newSession() {
@@ -98,8 +119,9 @@ extension AppModel {
     }
 
     func openSession(_ id: UUID) {
+        defer { showStorageWarnings() }
         guard !isRunning else { return info("busy. ^C stops the current run") }
-        guard id != session.id else { return }
+        guard pendingDeletedChats[id] == nil, id != session.id else { return }
         guard let loaded = storage.loadSession(id: id) else {
             refreshRecents()
             return fail("that session could not be opened")
@@ -108,15 +130,48 @@ extension AppModel {
     }
 
     func deleteSession(_ id: UUID) {
+        guard !changesBusy, pendingDeletedChats[id] == nil else { return }
         if id == session.id {
             guard !isRunning else { return info("busy. ^C stops the current run") }
+            saveSessionNow()
+            pendingDeletedChats[id] = SessionSummary(id: id, title: session.title, updatedAt: session.updatedAt)
             session = Session()
+            refreshChanges()
             usageLine = nil
             lastInputTokens = 0
             contextHintShown = false
+        } else {
+            pendingDeletedChats[id] = recentSessions.first { $0.id == id }
+                ?? SessionSummary(id: id, title: "Chat", updatedAt: Date())
         }
-        storage.deleteSession(id: id)
+        recentSessions.removeAll { $0.id == id }
+        chatsRevision += 1
+        pendingDeleteTasks[id] = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            self?.commitChatDeletion(id)
+        }
+    }
+
+    func undoChatDeletion() {
+        for task in pendingDeleteTasks.values { task.cancel() }
+        pendingDeleteTasks = [:]
+        if isDemoMode { recentSessions += pendingDeletedChats.values }
+        pendingDeletedChats = [:]
+        chatsRevision += 1
         refreshRecents()
+    }
+
+    func commitChatDeletion(_ id: UUID) {
+        guard pendingDeletedChats.removeValue(forKey: id) != nil else { return }
+        pendingDeleteTasks.removeValue(forKey: id)?.cancel()
+        storage.deleteSession(id: id) // Also removes changes/<session>.json.
+        approvalRules.removeValue(forKey: id)
+        chatsRevision += 1
+        refreshRecents()
+    }
+
+    func commitPendingChatDeletions() {
+        for id in Array(pendingDeletedChats.keys) { commitChatDeletion(id) }
     }
 
     /// The context chip's "Compact the session": the same as typing /compact.
@@ -132,7 +187,7 @@ extension AppModel {
 
     func setApproval(_ mode: ApprovalMode) {
         update { $0.approvalMode = mode }
-        if mode == .ask { alwaysAllow = false }
+        if mode == .ask { revokeAllApprovalRules() }
     }
 
     /// The folder menu's "Open folder…": the same as `/cd <path>`.
@@ -155,13 +210,17 @@ extension AppModel {
             if !quiet { fail("no gateway yet. add one in settings") }
             return
         }
+        guard !isDemoMode, !gatewayChecks.contains(profile.id) else { return }
+        gatewayChecks.insert(profile.id)
         let apiKey = secrets.secret(for: profile.secretKey) ?? ""
         Task { [weak self] in
+            let start = Date()
+            defer { self?.gatewayChecks.remove(profile.id) }
             do {
-                let found = try await OpenAIClient().listModels(
-                    baseURL: profile.baseURL, apiKey: apiKey, authScheme: profile.auth, headers: profile.extraHeaders,
-                    format: profile.format)
-                guard let self, let index = self.profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+                let found = try await Self.gatewayModels(profile, apiKey: apiKey)
+                guard let self, let index = self.profiles.firstIndex(where: { $0 == profile }) else { return }
+                self.gatewayStatuses[profile.id] = GatewayStatus(checkedAt: Date(), count: found.count,
+                    milliseconds: Int(Date().timeIntervalSince(start) * 1000))
                 self.profiles[index].discoveredModels = found
                 self.storage.saveProfiles(self.profiles)
                 if !quiet {
@@ -169,7 +228,9 @@ extension AppModel {
                     self.info("\(found.count) models on \(profile.name)\(note)")
                 }
             } catch {
-                if !quiet { self?.fail("models on \(profile.name): \(error.localizedDescription)") }
+                guard let self, self.profiles.contains(profile) else { return }
+                self.gatewayStatuses[profile.id] = GatewayStatus(checkedAt: Date(), count: nil, milliseconds: nil)
+                if !quiet { self.fail("models on \(profile.name): \(error.localizedDescription)") }
             }
         }
     }
@@ -266,13 +327,15 @@ extension AppModel {
         profiles = [profile]
         hosts = [host]
         settings = AppSettings(activeProfileID: profile.id, activeModel: profile.defaultModel, activeHostID: host.id,
-                               themeID: UserDefaults.standard.string(forKey: "theme") ?? Theme.desktop.id, effort: .high)
+                               themeID: UserDefaults.standard.string(forKey: "theme") ?? Theme.graphite.id, effort: .high)
         let now = Date()
         recentSessions = [
             SessionSummary(id: UUID(), title: "the api on web1 returns 500, fix it", updatedAt: now),
             SessionSummary(id: UUID(), title: "add rate limiting to /login", updatedAt: now.addingTimeInterval(-3_600)),
             SessionSummary(id: UUID(), title: "why is the nightly backup slow", updatedAt: now.addingTimeInterval(-86_400 * 2)),
         ]
+        homeGitStatuses[homePlaceKey] = GitFileStatus(branch: "main", badges: ["config.py": "M", ".env": "M"])
+        homePlaceAvailable[homePlaceKey] = true
         if home { return }
         session = Session(title: "the api on web1 returns 500, fix it", messages: [ChatMessage(role: .user, content: "demo")])
         lastInputTokens = 8_200
@@ -289,9 +352,14 @@ extension AppModel {
         let title = "edit web1:config.py (1 → 1 lines)"
         let diff = "- url = os.environ['DATABASE_URL']\n+ url = os.environ.get('DATABASE_URL') or os.environ['DB_URL']"
         if withApproval {
-            append(.tool, "", title: title, status: .running)
+            append(.tool, diff, title: title, status: .ok)
             isRunning = true
-            pendingApproval = PendingApproval(summary: title, detail: diff)
+            runStart = Date().addingTimeInterval(-14)
+            let command = "sudo systemctl restart app\ncurl -s localhost:8000/health"
+            let args: [String: String] = ["command": command, "reason": "Restart so the fix in config.py takes effect, then check that /health answers."]
+            let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data()
+            let call = ToolCall(id: "demo-approval", name: "ssh_exec", arguments: String(decoding: data, as: UTF8.self))
+            pendingApproval = PendingApproval(summary: command, call: call)
         } else {
             append(.tool, diff, title: title, status: .ok)
             append(.tool, "{\"ok\": true}", title: "ssh web1:app $ sudo systemctl restart app && curl -s localhost:8000/health", status: .ok)

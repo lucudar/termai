@@ -18,6 +18,7 @@ public enum Retry {
     public static func isTransient(_ error: Error) -> Bool {
         if let api = error as? APIError { return statuses.contains(api.status) }
         if let stream = error as? StreamError {
+            if stream == .incomplete { return true }
             let message = stream.message.lowercased()
             return message.contains("overloaded") || message.contains("rate_limit") || message.contains("rate limit")
         }
@@ -42,7 +43,7 @@ public enum Retry {
             default: return "HTTP \(api.status)"
             }
         }
-        if error is StreamError { return "the gateway is busy" }
+        if let stream = error as? StreamError { return stream == .incomplete ? "connection problem" : "the gateway is busy" }
         return "connection problem"
     }
 }

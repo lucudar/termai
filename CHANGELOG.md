@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0
+
+- **Safety**: standing approval rules are bound to the verified SSH host and physical project folder, with safer command prefixes and truthful permission summaries. SSH failures stop remote runs instead of falling back to on-device tools. On-device paths stay inside the workspace; shell counts, streaming event framing/completion and schema/reasoning-aware context budgets are checked.
+- **Persistence**: coalesced progress saves, immediate prompt/background snapshots and queued prompt recovery. Corrupt JSON is preserved with load warnings; Keychain updates no longer delete working credentials before a replacement succeeds, and failures are surfaced.
+- **Files tab**: browse the SSH project or This iPhone, folders first with sizes, breadcrumbs, Up, refresh and recoverable errors. SSH Git projects show branch/change chips and status badges. Numbered UTF-8 previews are capped at 200 KB, with attachment-to-chat and open-in-Terminal actions.
+- **Changes**: per-chat/per-turn file-tool snapshots, unified diffs, +/- counts and confirmed undo of the last turn or all changes. Undo protects external edits and skips binary/unreadable/over-512-KB snapshots. Sidecars preserve the saved Session format; shell, terminal and MCP edits are not tracked. SSH Git projects offer confirmed **Commit & push** with a clean-index check and visible output/errors; undo history survives commits and failed pushes.
+- **Chat redesign**: accent-folder shell hero, cached SSH Git branch/uncommitted counts, starter cards, recent chats and a connection dot. Collapsible live activity shows elapsed time, per-action state, output/error previews and mini diffs; plans have a progress bar.
+- **Composer and approvals**: removable Next chips, compact model/effort and permission/context controls, and an outlined Stop that stays a stop while typing. Approval cards show full scrollable commands, diffs, explanations and advisory risk tags; Allow once, Deny, scoped Always and typed y/n/a or redirects remain. Risk hints never grant permission.
+- **Settings**: gateway status/model counts and discovery latency (lazy eight-second checks, cached for five minutes), environment connection/last-seen state, and **Always allowed** with individual revoke and Revoke all. Theme swatch cards replace the picker.
+- **Notifications**: opt-in local alerts when an inactive app's task finishes, fails or needs approval. Denied authorization leaves the switch off with an explanation; tapping opens TermAI. The existing limited iOS background grace is unchanged.
+- **Text size**: system Dynamic Type plus an in-app 85–130% slider, including monospaced terminal/code output. Existing settings and hosts load with notifications off, normal text scale and no last-seen time.
+- **Chats**: background search across all saved titles and message text, title matches first, with 60-result pages and Show more. Swipe deletion offers **Undo** for five seconds; final deletion (also on background) removes the chat and its Changes sidecar.
+- **CI**: safe rolling-release asset replacement and in-place preview-branch prereleases, covered by mocked release tests. Offline screenshots cover Graphite/Frost, home, activity, queue, approvals, Files, Changes and Settings with two Always rules (`-demo -demoSettingsRules`).
+
 ## 0.6.0
 
 - **Graphite**, the new default theme: cool graphite with an ice-cyan accent kept for the main action, flat background, neutral prompt bubbles. **Frost** is its light twin. A theme still on Desktop Dark moves to Graphite once; Settings switches back.

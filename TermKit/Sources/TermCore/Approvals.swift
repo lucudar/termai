@@ -37,9 +37,9 @@ public struct ApprovalRule: Codable, Hashable, Sendable {
 
     /// Commands too broad to allow by name: they run other commands, delete, or reach other machines.
     static let broadCommands: Set<String> = [
-        "sudo", "su", "doas", "rm", "sh", "bash", "zsh", "dash", "fish", "env", "xargs", "eval", "exec", "ssh",
+        "sudo", "su", "doas", ".", "source", "rm", "sh", "bash", "zsh", "dash", "fish", "env", "xargs", "eval", "exec", "ssh",
         "scp", "rsync", "dd", "mkfs", "chmod", "chown", "kill", "pkill", "killall", "reboot", "shutdown", "curl",
-        "wget", "python", "python3", "node", "perl", "ruby", "nohup", "time", "watch", "find", "mv", "truncate",
+        "command", "builtin", "nice", "timeout", "chroot", "wget", "python", "python3", "node", "perl", "ruby", "nohup", "time", "watch", "find", "mv", "truncate",
     ]
 
     static let builtInTools: Set<String> = ["ssh_exec", "write_file", "edit_file", "fetch_url"]
@@ -61,14 +61,19 @@ public struct ApprovalRule: Codable, Hashable, Sendable {
         }
     }
 
+    /// Whether the approval UI may offer a scoped standing permission for this call.
+    public static func canOfferAlways(for call: ToolCall, projectDirectory: String? = nil) -> Bool {
+        suggested(for: call, projectDirectory: projectDirectory) != nil
+    }
+
     public func matches(_ call: ToolCall) -> Bool {
         let arguments = Self.arguments(of: call)
         switch kind {
         case .command:
             guard call.name == "ssh_exec", let command = arguments["command"] as? String else { return false }
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !Self.chains(trimmed) else { return false }
-            return trimmed == value || trimmed.hasPrefix(value + " ")
+            guard Self.commandPrefix(value) == value, Self.commandPrefix(trimmed) == value else { return false }
+            return trimmed == value || trimmed.hasPrefix(value + " ") || trimmed.hasPrefix(value + "\t")
         case .edits:
             guard call.name == "write_file" || call.name == "edit_file",
                   let path = arguments["path"] as? String else { return false }
@@ -86,8 +91,13 @@ public struct ApprovalRule: Codable, Hashable, Sendable {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !chains(trimmed) else { return nil }
         let words = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-        guard let first = words.first, !first.contains("="), !broadCommands.contains(first) else { return nil }
-        if subcommandTools.contains(first), words.count > 1, !words[1].hasPrefix("-") {
+        let safeWord: (String) -> Bool = { word in
+            !word.isEmpty && word.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0) || $0 == ".") }
+        }
+        guard let first = words.first, safeWord(first), !broadCommands.contains(first) else { return nil }
+        if subcommandTools.contains(first) {
+            // Global options can consume arguments (git -C path status). Never fall back to `git`.
+            guard words.count > 1, safeWord(words[1]), !words[1].hasPrefix("-") else { return nil }
             return first + " " + words[1]
         }
         return first
@@ -118,5 +128,38 @@ public struct ApprovalRule: Codable, Hashable, Sendable {
 
     static func arguments(of call: ToolCall) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: Data(call.arguments.utf8))) as? [String: Any] ?? [:]
+    }
+}
+
+/// An environment is the verified SSH identity (or this device) and the physical project directory.
+/// Resolve the directory on the host before constructing this value; never compare a raw `~/path`.
+public struct ApprovalEnvironment: Hashable, Sendable {
+    public var identity: String
+    public var directory: String
+    public var label: String
+
+    public init(identity: String, directory: String, label: String) {
+        self.identity = identity
+        self.directory = directory
+        self.label = label
+    }
+}
+
+/// A chat keeps these in memory. A rule cannot be reused in a different host or project.
+public struct ScopedApprovalRule: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let rule: ApprovalRule
+    public let environment: ApprovalEnvironment
+
+    public init(id: UUID = UUID(), rule: ApprovalRule, environment: ApprovalEnvironment) {
+        self.id = id
+        self.rule = rule
+        self.environment = environment
+    }
+
+    public var description: String { "\(rule.scope) · \(environment.label):\(environment.directory)" }
+
+    public func matches(_ call: ToolCall, in environment: ApprovalEnvironment) -> Bool {
+        self.environment == environment && rule.matches(call)
     }
 }

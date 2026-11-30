@@ -86,12 +86,12 @@ final class TermCoreTests: XCTestCase {
     func testSSEParserHandlesSplitChunksAndCRLF() {
         var parser = SSEParser()
         XCTAssertEqual(parser.feed(Data("data: {\"a\"".utf8)), [])
-        XCTAssertEqual(parser.feed(Data(":1}\r\n\r\ndata:[DONE]\n: comment\nevent: x\n".utf8)), ["{\"a\":1}", "[DONE]"])
+        XCTAssertEqual(parser.feed(Data(":1}\r\n\r\ndata:[DONE]\n: comment\nevent: x\n\n".utf8)), ["{\"a\":1}", "[DONE]"])
     }
 
     func testSSEParserKeepsMultibyteCharactersSplitAcrossChunks() {
         var parser = SSEParser()
-        let bytes = Array("data: héllo ✓\n".utf8)
+        let bytes = Array("data: héllo ✓\n\n".utf8)
         XCTAssertEqual(parser.feed(Data(bytes[..<8])), [])
         XCTAssertEqual(parser.feed(Data(bytes[8...])), ["héllo ✓"])
     }
@@ -656,7 +656,7 @@ final class TermCoreTests: XCTestCase {
             messages.append(ChatMessage(role: .tool, content: big, toolCallID: "c\(n)"))
         }
         XCTAssertEqual(ContextBudget.trimToolResults(messages, limit: 1_000_000), messages)
-        let trimmed = ContextBudget.trimToolResults(messages, limit: 10_000)
+        let trimmed = ContextBudget.trimToolResults(messages, limit: 14_000, outputReserve: 0)
         XCTAssertEqual(trimmed.map(\.role), messages.map(\.role))
         let results = trimmed.filter { $0.role == .tool }
         XCTAssertTrue(results.prefix(2).allSatisfy { $0.content.count < 1_200 && $0.content.contains("trimmed") })
@@ -668,7 +668,10 @@ final class TermCoreTests: XCTestCase {
         try await Agent(client: client, tools: ToolBox(workspace: workspace, shell: nil), contextTokens: 10_000).run(
             request: ChatRequest(baseURL: "http://x", apiKey: "", model: "m", messages: messages),
             approve: { _, _ in .allow }, emit: { await recorder.record($0) })
-        XCTAssertEqual(client.requests[0].messages, trimmed)
+        let outgoing = client.requests[0]
+        let expected = ContextBudget.trimToolResults(messages, limit: 10_000, tools: outgoing.tools, outputReserve: 5_000)
+        XCTAssertEqual(outgoing.messages, expected)
+        XCTAssertLessThanOrEqual(ContextBudget.estimate(outgoing.messages, tools: outgoing.tools), 5_000)
     }
 
     func testCompactionSendsAFlatTranscript() {

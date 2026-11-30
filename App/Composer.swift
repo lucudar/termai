@@ -9,67 +9,48 @@ struct Composer: View {
     var inputFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        @Bindable var model = model
         let palette = model.palette
 
         GlassGroup(spacing: 4) {
             VStack(spacing: 10) {
+                if !model.queuedMessages.isEmpty { QueuedMessageChips(palette: palette) }
+                if !model.changedFiles.isEmpty {
+                    Button { model.sheet = .changes } label: {
+                        ChipLabel(title: "\(model.changedFiles.count) files changed · Review", symbol: "arrow.triangle.branch",
+                                  color: palette.accent, palette: palette)
+                    }
+                    .buttonStyle(.plain)
+                }
                 if let approval = model.pendingApproval {
-                    ApprovalBar(approval: approval, palette: palette)
+                    ApprovalBar(approval: approval, palette: palette, inputFocused: inputFocused)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if !model.suggestions.isEmpty {
                     SuggestionList(palette: palette)
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    if let notice = model.composerNotice {
-                        NoticeLine(notice: notice, palette: palette)
-                    }
-                    if !model.attachments.isEmpty || !model.attachmentsLoading.isEmpty {
-                        AttachmentStrip(palette: palette)
-                    }
-                    Group {
-                        if model.inputIsSecret {
-                            SecureField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.faint))
-                        } else {
-                            TextField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.faint), axis: .vertical)
-                                .lineLimit(1...8)
+                if model.pendingApproval == nil {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let notice = model.composerNotice {
+                            NoticeLine(notice: notice, palette: palette)
                         }
-                    }
-                    .font(palette.font)
-                    .foregroundStyle(palette.text)
-                    .tint(palette.accent)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.send)
-                    .focused(inputFocused)
-                    .onSubmit(send)
+                        if !model.attachments.isEmpty || !model.attachmentsLoading.isEmpty {
+                            AttachmentStrip(palette: palette)
+                        }
+                        inputRow
 
-                    HStack(spacing: 6) {
-                        PlusMenu(palette: palette)
-                        if inputFocused.wrappedValue {
-                            Button {
-                                inputFocused.wrappedValue = false
-                            } label: {
-                                Image(systemName: "keyboard.chevron.compact.down")
-                                    .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(palette.dim)
-                                    .frame(width: 30, height: 34)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Hide keyboard")
+                        HStack(spacing: 2) {
+                            PlusMenu(palette: palette)
+                            ModelMenu(palette: palette)
+                            Spacer(minLength: 4)
+                            AgentChip(palette: palette)
+                            SendButton(palette: palette, send: send)
                         }
-                        ModelMenu(palette: palette)
-                        Spacer(minLength: 4)
-                        AgentChip(palette: palette)
-                        SendButton(palette: palette, send: send)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 10)
+                    .liquidGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             }
         }
         .animation(.spring(duration: 0.3), value: model.pendingApproval)
@@ -77,6 +58,40 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)
+    }
+
+    private var inputRow: some View {
+        @Bindable var model = model
+        let palette = model.palette
+        return HStack(alignment: .bottom, spacing: 4) {
+            Group {
+                if model.inputIsSecret {
+                    SecureField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.faint))
+                } else {
+                    TextField("", text: $model.input, prompt: Text(model.placeholder).foregroundStyle(palette.faint), axis: .vertical)
+                        .lineLimit(1...8)
+                }
+            }
+            .font(palette.font)
+            .foregroundStyle(palette.text)
+            .tint(palette.accent)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.send)
+            .focused(inputFocused)
+            .onSubmit(send)
+            .frame(minHeight: 44)
+            if model.isRunning {
+                Button(action: send) {
+                    Image(systemName: "text.badge.plus")
+                        .foregroundStyle(palette.accent)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.attachments.isEmpty)
+                .accessibilityLabel("Queue message")
+            }
+        }
     }
 
     private func send() {
@@ -102,6 +117,8 @@ struct ChipLabel: View {
         .foregroundStyle(color)
         .padding(.horizontal, 11)
         .padding(.vertical, 7)
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
         .liquidGlass(in: Capsule(), interactive: true)
     }
 }
@@ -156,7 +173,8 @@ private struct PlusMenu: View {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(palette.text)
-                .frame(width: 34, height: 34)
+                .frame(width: 28, height: 28)
+                .frame(width: 44, height: 44)
                 .background(palette.text.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -213,9 +231,9 @@ private struct ModelMenu: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text(model.activeModelShortName).foregroundStyle(palette.text)
+                Text(model.activeModelShortName.replacingOccurrences(of: "claude-", with: "")).foregroundStyle(palette.text)
+                Text("·").foregroundStyle(palette.dim)
                 Text(model.effort?.title ?? "Auto").foregroundStyle(palette.faint)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.faint)
             }
             .font(palette.chip)
             .lineLimit(1)
@@ -223,7 +241,8 @@ private struct ModelMenu: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(palette.text.opacity(0.06), in: Capsule())
-            .frame(maxWidth: 190, alignment: .leading)
+            .frame(minWidth: 44, maxWidth: 150, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         // A plain label: iOS 26 would otherwise draw its own tinted capsule around every menu.
         .menuStyle(.button)
@@ -244,7 +263,7 @@ private struct ModelMenu: View {
     }
 }
 
-/// Send, or stop while a run is going and nothing is typed. Typing during a run queues the message.
+/// The primary button stays Stop for the entire run. The input-row button queues another prompt.
 private struct SendButton: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
@@ -252,22 +271,26 @@ private struct SendButton: View {
 
     var body: some View {
         let ready = !model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty
-        let stops = model.isRunning && model.pendingApproval == nil && !ready
+        let stops = model.isRunning && model.pendingApproval == nil
         Button {
-            if stops {
-                model.cancel()
-            } else {
-                send()
-            }
+            if stops { model.cancel() } else { send() }
         } label: {
-            Image(systemName: stops ? "stop.fill" : "arrow.up")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(stops || ready ? palette.onAccent : palette.text.opacity(0.6))
-                .frame(width: 22, height: 22)
+            ZStack {
+                Circle().fill(stops ? Color.clear : palette.accent)
+                if stops { Circle().stroke(palette.accent, lineWidth: 1.5) }
+                Image(systemName: stops ? "stop" : "arrow.up")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(stops ? palette.accent : palette.onAccent)
+            }
+            .frame(width: 30, height: 30)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
-        .roundProminent(stops ? palette.error : (ready ? palette.accent : palette.text.opacity(0.12)))
-        .animation(.easeOut(duration: 0.15), value: ready)
-        .accessibilityLabel(stops ? "Stop" : (model.isRunning ? "Queue" : "Send"))
+        .buttonStyle(.plain)
+        .disabled(!stops && !ready)
+        .opacity(stops || ready ? 1 : 0.6)
+        .accessibilityLabel(stops ? "Stop" : "Send")
+
     }
 }
 
@@ -300,6 +323,7 @@ private struct AttachmentStrip: View {
                             model.removeAttachment(attachment.id)
                         } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(palette.dim)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(attachment.name)")
@@ -347,6 +371,7 @@ private struct NoticeLine: View {
                 model.composerNotice = nil
             } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
@@ -364,7 +389,7 @@ private struct AgentChip: View {
     let palette: Palette
 
     var body: some View {
-        let bypass = model.settings.approvalMode == .auto
+        let bypass = model.settings.approvalMode == .auto || model.alwaysAllow
         let fraction = model.contextFraction
         let ring = fraction >= 0.85 ? palette.error : palette.dim
         Menu {
@@ -375,7 +400,7 @@ private struct AgentChip: View {
                     if bypass {
                         Text("Ask before acting")
                     } else {
-                        Label("Ask before acting", systemImage: "checkmark")
+                        Label(model.permissionSummary, systemImage: "checkmark")
                     }
                 }
                 Button {
@@ -400,9 +425,16 @@ private struct AgentChip: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: bypass ? "bolt.shield" : "hand.raised")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(bypass ? palette.error : palette.dim)
+                HStack(spacing: 4) {
+                    Image(systemName: bypass ? "bolt.shield" : "checkmark.shield")
+                        .font(.system(size: 12, weight: .medium))
+                    Text(model.shortPermissionSummary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(bypass ? palette.error : palette.dim)
+                .padding(.horizontal, 6).padding(.vertical, 6)
+                .background(palette.surface, in: Capsule())
                 ZStack {
                     Circle().stroke(palette.faint.opacity(0.5), lineWidth: 2)
                     Circle()
@@ -417,13 +449,12 @@ private struct AgentChip: View {
             }
             .font(.system(size: 12))
             .padding(.horizontal, 6)
-            .frame(height: 34)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel(bypass ? "Bypassing permissions, context \(model.contextPercent)%"
-                                   : "Asking before acting, context \(model.contextPercent)%")
+        .accessibilityLabel("\(model.permissionSummary), context \(model.contextPercent)%")
     }
 }
 
@@ -445,6 +476,7 @@ private struct SuggestionList: View {
                     .font(palette.small)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -455,90 +487,32 @@ private struct SuggestionList: View {
     }
 }
 
-/// The question, what exactly would happen, one accent action and a neutral Deny. "Always" is a quiet line
-/// under them that names what it covers. Typing in the composer declines with a note instead.
-private struct ApprovalBar: View {
+/// Pending prompts use the 0.6 queue; removing a chip removes its exact queued transcript entry too.
+private struct QueuedMessageChips: View {
     @Environment(AppModel.self) private var model
-    let approval: PendingApproval
     let palette: Palette
 
-    private var isEdit: Bool { approval.summary.hasPrefix("edit ") }
-    private var isWrite: Bool { approval.summary.hasPrefix("write ") }
-    private var isConnector: Bool { approval.summary.contains(" \u{00B7} ") }
-
-    private var question: String {
-        if isEdit { return "Apply this edit?" }
-        if isWrite { return "Write this file?" }
-        if isConnector { return "Use this connector tool?" }
-        return "Run this command?"
-    }
-
-    private var action: String {
-        if isEdit { return "Apply" }
-        if isWrite { return "Write" }
-        if isConnector { return "Allow" }
-        return "Run"
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(question)
-                    .font(palette.bold)
-                    .foregroundStyle(palette.text)
-                Text(approval.summary)
-                    .font(palette.monoSmall)
-                    .foregroundStyle(palette.dim)
-                    .lineLimit(4)
-                    .textSelection(.enabled)
-            }
-            if let detail = approval.detail, !detail.isEmpty {
-                DiffText(text: detail, palette: palette)
-                    .lineLimit(12)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            HStack(spacing: 8) {
-                Button {
-                    model.resolveApproval(.allow)
-                } label: {
-                    Text(palette.monospaced ? "[y] \(action.lowercased())" : action)
-                        .font(palette.small.weight(.semibold))
-                        .foregroundStyle(palette.onAccent)
-                        .frame(maxWidth: .infinity, minHeight: 28)
+        VStack(spacing: 6) {
+            ForEach(model.queuedMessages.indices, id: \.self) { index in
+                HStack(spacing: 8) {
+                    Image(systemName: "text.bubble")
+                    Text("Next: " + model.queuedMessages[index].content)
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Button { model.removeQueuedMessage(at: index) } label: {
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove queued message")
                 }
-                .glassButton(prominent: true)
-                .tint(palette.accent)
-                .layoutPriority(1)
-
-                Button {
-                    model.resolveApproval(.deny)
-                } label: {
-                    Text(palette.monospaced ? "[n] deny" : "Deny")
-                        .font(palette.small.weight(.semibold))
-                        .foregroundStyle(palette.text)
-                        .frame(maxWidth: 120, minHeight: 28)
-                }
-                .glassButton()
-            }
-            if let rule = approval.alwaysRule {
-                Button {
-                    model.allowAlways()
-                } label: {
-                    Text(palette.monospaced ? "[a] \(rule.title.lowercased())" : rule.title)
-                        .font(palette.small)
-                        .foregroundStyle(palette.dim)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                .font(palette.small)
+                .foregroundStyle(palette.accent)
+                .padding(.leading, 12)
+                .background(palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.accent.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

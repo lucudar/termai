@@ -27,7 +27,6 @@ public struct RemoteFiles: Sendable {
     /// A shell word for `path`: absolute paths stay as they are, `~/x` goes under $HOME, anything else
     /// goes under `base` (resolved the same way; no base means $HOME).
     public static func pathExpression(_ path: String, base: String?) -> String {
-        let path = path.trimmingCharacters(in: .whitespacesAndNewlines)
         if path.hasPrefix("/") { return Shell.quote(path) }
         if path == "~" { return #""$HOME""# }
         if path.hasPrefix("~/") { return #""$HOME"/"# + Shell.quote(String(path.dropFirst(2))) }
@@ -68,14 +67,15 @@ public struct RemoteFiles: Sendable {
 
     // MARK: Read and write
 
-    public func read(_ path: String) async throws -> String {
+    public func read(_ path: String, maxBytes: Int = RemoteFiles.maxFileBytes) async throws -> String {
+        let maxBytes = max(0, min(maxBytes, Self.maxFileBytes))
         let script = [
             "f=\(expression(path))",
             #"if [ ! -e "$f" ]; then echo termai:missing; exit 4; fi"#,
             #"if [ -d "$f" ]; then echo termai:directory; exit 5; fi"#,
             #"if [ ! -r "$f" ]; then echo termai:unreadable; exit 6; fi"#,
             #"n=$(wc -c < "$f" | tr -d ' ')"#,
-            #"if [ "$n" -gt \#(Self.maxFileBytes) ]; then echo "termai:toolarge:$n"; exit 7; fi"#,
+            #"if [ "$n" -gt \#(maxBytes) ]; then echo "termai:toolarge:$n"; exit 7; fi"#,
             "echo termai:begin",
             #"base64 < "$f" 2>/dev/null || openssl base64 < "$f""#,
             "echo termai:end",
@@ -87,6 +87,7 @@ public struct RemoteFiles: Sendable {
             guard let data = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters) else {
                 throw ToolError(message: "could not decode \(path) from the host")
             }
+            guard data.count <= maxBytes else { throw ToolError(message: "Preview/read limit exceeded: \(path)") }
             guard let text = String(data: data, encoding: .utf8) else {
                 throw ToolError(message: "not a UTF-8 text file (\(data.count) bytes): \(path)")
             }
@@ -97,7 +98,7 @@ public struct RemoteFiles: Sendable {
         if output.contains("termai:unreadable") { throw ToolError(message: "permission denied: \(path)") }
         if let marker = output.range(of: "termai:toolarge:") {
             let size = output[marker.upperBound...].prefix { $0.isNumber }
-            throw ToolError(message: "\(path) is \(size) bytes; read_file handles up to 2 MB. Use grep, or ssh_exec with head or sed -n for a part of it")
+            throw ToolError(message: "\(path) is \(size) bytes; preview/read limit exceeded. Use grep, or ssh_exec with head or sed -n for a part of it")
         }
         throw ToolError(message: "could not read \(path) (exit \(code)): " + Self.lastLines(output))
     }
@@ -233,5 +234,44 @@ public struct RemoteFiles: Sendable {
             if !body.isEmpty { sections.append("\(part[..<newline]):\n\(body)") }
         }
         return sections.isEmpty ? nil : sections.joined(separator: "\n\n")
+    }
+}
+
+extension RemoteFiles {
+    /// NUL-delimited records preserve spaces, tabs, quotes and newlines in file names.
+    public func entries(_ path: String) async throws -> [FileEntry] {
+        let script = "cd \(expression(path)) || exit 3; " + #"[ -r . ] && [ -x . ] || { echo permission denied; exit 6; }; printf 'termai:entries\000'; for f in .[!.]* ..?* *; do [ -e "$f" ] || [ -L "$f" ] || continue; if [ -d "$f" ]; then printf 'd\0000\000%s\000' "$f"; else n=''; if [ -f "$f" ]; then n=$( { wc -c < "$f"; } 2>/dev/null) || n=''; fi; printf 'f\000%s\000%s\000' "$n" "$f"; fi; done; printf 'termai:end\000'"#
+        let (code, output) = try await exec(script, limit: 2_000_000)
+        guard code == 0 else { throw ToolError(message: "Folder missing or permission denied: " + Self.lastLines(output)) }
+        let parts = output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        guard parts.first == "termai:entries", parts.dropLast().last == "termai:end" else {
+            throw ToolError(message: "Folder listing is too large or incomplete")
+        }
+        let records = Array(parts.dropFirst().dropLast(2))
+        guard records.count % 3 == 0 else { throw ToolError(message: "Incomplete folder listing") }
+        var entries: [FileEntry] = []
+        var index = 0
+        while index + 2 < records.count {
+            entries.append(FileEntry(name: records[index + 2], isDirectory: records[index] == "d",
+                                     size: Int(records[index + 1].trimmingCharacters(in: .whitespacesAndNewlines))))
+            index += 3
+        }
+        return FileEntry.sorted(entries)
+    }
+
+    public func snapshot(_ path: String, maxBytes: Int = 512 * 1024) async throws -> FileSnapshot {
+        let script = "f=\(expression(path)); " + #"if [ -e "$f" ] || [ -L "$f" ]; then if [ -f "$f" ]; then echo exists; else echo skipped; fi; else p=$(dirname "$f"); while [ ! -e "$p" ] && [ ! -L "$p" ] && [ "$p" != / ]; do p=$(dirname "$p"); done; if [ -d "$p" ] && [ -x "$p" ]; then echo missing; else exit 3; fi; fi"#
+        let (code, output) = try await exec(script)
+        guard code == 0 else { throw ToolError(message: "Cannot inspect \(path): " + Self.lastLines(output)) }
+        if output.trimmingCharacters(in: .whitespacesAndNewlines) == "missing" { return FileSnapshot(exists: false, text: nil) }
+        if output.trimmingCharacters(in: .whitespacesAndNewlines) == "skipped" { return FileSnapshot(exists: true, text: nil) }
+        // An unreadable file must never masquerade as a newly created file.
+        let text = try? await read(path, maxBytes: maxBytes)
+        return FileSnapshot(exists: true, text: text.flatMap { $0.utf8.contains(0) ? nil : $0 })
+    }
+
+    public func remove(_ path: String) async throws {
+        let (code, output) = try await exec("rm -f -- \(expression(path))")
+        guard code == 0 else { throw ToolError(message: "Cannot remove \(path): " + Self.lastLines(output)) }
     }
 }

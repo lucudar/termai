@@ -82,6 +82,7 @@ public enum ClientError: LocalizedError, Equatable {
 /// Splits a server-sent-events byte stream into `data:` payloads.
 public struct SSEParser {
     private var buffer = Data()
+    private var dataLines: [String] = []
 
     public init() {}
 
@@ -92,12 +93,45 @@ public struct SSEParser {
             var line = Data(buffer[buffer.startIndex..<newline])
             buffer = Data(buffer[buffer.index(after: newline)...])
             if line.last == 0x0D { line.removeLast() }
-            guard let text = String(data: line, encoding: .utf8), text.hasPrefix("data:") else { continue }
-            var payload = text.dropFirst(5)
+            guard let text = String(data: line, encoding: .utf8) else { continue }
+            if text.isEmpty {
+                if !dataLines.isEmpty { payloads.append(dataLines.joined(separator: "\n")) }
+                dataLines = []
+                continue
+            }
+            // Comments and other fields do not dispatch an event; a blank line does.
+            guard text == "data" || text.hasPrefix("data:") else { continue }
+            var payload = text.dropFirst(min(5, text.count))
             if payload.first == " " { payload = payload.dropFirst() }
-            payloads.append(String(payload))
+            dataLines.append(String(payload))
         }
         return payloads
+    }
+}
+
+/// Tracks the provider's explicit end marker, independently of individual content deltas.
+struct StreamCompletion {
+    var finished = false
+
+    mutating func observe(_ payload: String, anthropic: Bool = false) throws {
+        if !anthropic, payload == "[DONE]" { finished = true; return }
+        guard let object = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else { return }
+        if let error = object["error"] {
+            let details = error as? [String: Any]
+            throw StreamError(message: details?["message"] as? String ?? error as? String ?? "the gateway reported an error")
+        }
+        if anthropic {
+            if object["type"] as? String == "message_stop" { finished = true }
+            if let delta = object["delta"] as? [String: Any], let reason = delta["stop_reason"], !(reason is NSNull) {
+                finished = true
+            }
+        } else if let choices = object["choices"] as? [[String: Any]] {
+            if choices.contains(where: { $0["finish_reason"] != nil && !($0["finish_reason"] is NSNull) }) { finished = true }
+        }
+    }
+
+    func validate() throws {
+        guard finished else { throw StreamError.incomplete }
     }
 }
 
@@ -253,6 +287,7 @@ public struct OpenAIClient: ChatStreaming {
                 do {
                     let urlRequest = try Self.urlRequest(for: request)
                     var parser = SSEParser()
+                    var completion = StreamCompletion()
                     var status = 0
                     var errorBody = Data()
                     for try await chunk in HTTP.stream(urlRequest) {
@@ -264,13 +299,15 @@ public struct OpenAIClient: ChatStreaming {
                                 errorBody.append(data)
                                 continue
                             }
-                            for payload in parser.feed(data) where payload != "[DONE]" {
+                            for payload in parser.feed(data) {
+                                try completion.observe(payload)
                                 for event in Self.decode(payload) { continuation.yield(event) }
                             }
                         }
                     }
                     try Task.checkCancellation()
                     guard (200..<300).contains(status) else { throw APIError.from(status: status, body: errorBody) }
+                    try completion.validate()
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -282,11 +319,11 @@ public struct OpenAIClient: ChatStreaming {
 
     /// Model IDs advertised by the endpoint's `/models`.
     public func listModels(baseURL: String, apiKey: String, authScheme: AuthScheme = .bearer,
-                           headers: [HTTPHeader] = [], format: APIFormat = .openAI) async throws -> [String] {
+                           headers: [HTTPHeader] = [], format: APIFormat = .openAI, timeout: TimeInterval = 30) async throws -> [String] {
         // Anthropic pages /models at 20 entries unless asked for more.
         let path = format == .anthropic ? "/models?limit=1000" : "/models"
         var urlRequest = URLRequest(url: try Self.endpoint(baseURL, path))
-        urlRequest.timeoutInterval = 30
+        urlRequest.timeoutInterval = timeout
         Self.authorize(&urlRequest, apiKey: apiKey, scheme: authScheme,
                        headers: format == .anthropic ? AnthropicClient.versioned(headers) : headers)
         let (status, body) = try await HTTP.collect(urlRequest)

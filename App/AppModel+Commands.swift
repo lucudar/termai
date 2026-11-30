@@ -38,7 +38,7 @@ extension AppModel {
                 return fail("usage: /approve ask|auto")
             }
             info(settings.approvalMode == .ask
-                 ? "approval: ask before commands, file writes and web requests"
+                 ? "approval: \(permissionSummary.lowercased()) for commands, file writes and web requests"
                  : "approval: auto. tool calls run without asking")
         case "theme":
             if args.isEmpty {
@@ -80,8 +80,10 @@ extension AppModel {
     }
 
     func startNewSession() {
-        storage.saveSession(session)
+        guard !changesBusy else { return }
+        saveSessionNow()
         session = Session()
+        refreshChanges()
         alwaysAllow = false
         usageLine = nil
         lastInputTokens = 0
@@ -190,11 +192,13 @@ extension AppModel {
     }
 
     func selectHost(_ id: UUID?) {
+        guard !changesBusy else { return }
         update { $0.activeHostID = id }
         if connectionHostID != id { Task { await dropConnection() } }
     }
 
     func sessionsCommand(_ args: String) {
+        defer { showStorageWarnings() }
         if args.isEmpty {
             listedSessions = Array(storage.sessionSummaries().prefix(20))
             let formatter = DateFormatter()
@@ -213,8 +217,10 @@ extension AppModel {
     }
 
     func resume(_ loaded: Session) {
-        storage.saveSession(session)
+        guard !changesBusy else { return }
+        saveSessionNow()
         session = loaded
+        refreshChanges()
         alwaysAllow = false
         usageLine = nil
         lastInputTokens = 0
@@ -260,6 +266,7 @@ extension AppModel {
     }
 
     func setWorkingDirectory(_ path: String?, for hostID: UUID) {
+        guard !changesBusy else { return }
         guard let index = hosts.firstIndex(where: { $0.id == hostID }) else { return }
         hosts[index].workingDirectory = path
         if let path { hosts[index].remember(directory: path) }

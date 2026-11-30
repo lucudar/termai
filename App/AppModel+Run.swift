@@ -12,6 +12,7 @@ extension AppModel {
 
     /// Sends a prompt. While a run is going it waits in the queue and joins after the current step.
     func send(_ text: String) {
+        guard !changesBusy else { return }
         guard let profile = activeProfile else { return fail("no gateway yet. add one in settings, or type /setup") }
         guard let model = activeModel else { return fail("no model selected. pick one in the model menu or use /model <id>") }
         let attached = attachments
@@ -30,26 +31,42 @@ extension AppModel {
             }
             shown.append("📎 " + attachment.name)
         }
-        append(.user, shown.joined(separator: "\n"))
+        let transcriptID = append(.user, shown.joined(separator: "\n"))
         let message = ChatMessage(role: .user, content: parts.joined(separator: "\n\n"),
                                   images: images.isEmpty ? nil : images)
         if isRunning {
             queuedMessages.append(message)
+            queuedTranscriptIDs.append(transcriptID)
+            saveSessionNow()
             return
         }
         if session.messages.isEmpty { session.title = String((text.isEmpty ? attached.first?.name ?? "attachment" : text).prefix(48)) }
         session.messages.append(message)
+        saveSessionNow()
         startRun(profile: profile, model: model)
     }
 
     /// Hands the queued messages to the agent; they reach the history through its `.message` events.
     func takeQueued() -> [ChatMessage] {
         let queued = queuedMessages
+        // Show queued prompts at delivery, after all of the preceding round's tool rows.
+        let delivered: [TranscriptItem] = queuedTranscriptIDs.compactMap { (id: UUID) -> TranscriptItem? in
+            session.transcript.first { $0.id == id }
+        }
+        let deliveredIDs: Set<UUID> = Set(queuedTranscriptIDs)
+        session.transcript.removeAll { deliveredIDs.contains($0.id) }
+        session.transcript += delivered
         queuedMessages = []
+        queuedTranscriptIDs = []
+        // Remain in snapshots until the agent emits the matching completed message.
+        inflightMessages += queued
         return queued
     }
 
     func startRun(profile: Profile, model: String) {
+        guard !isDemoMode else { return info("Demo mode is offline") }
+        guard !changesBusy else { return }
+        changeTurnID = UUID()
         isRunning = true
         usageLine = nil
         runStart = Date()
@@ -74,17 +91,32 @@ extension AppModel {
                     do {
                         shell = try await self.connect(to: host)
                     } catch {
-                        self.fail("ssh \(host.name): \(error.localizedDescription)")
-                        self.info("continuing without SSH")
+                        throw UserFacingError(message: "ssh \(host.name): \(error.localizedDescription). Run stopped; no on-device tools were used.")
                     }
                 }
                 try Task.checkCancellation()
                 // With a project folder on the host, the file tools work there and its AGENTS.md is read.
                 var projectDirectory: String?
                 var notes: String?
-                if let shell, let host, let directory = host.workingDirectory, !directory.isEmpty {
-                    projectDirectory = directory
-                    notes = await self.projectNotes(shell: shell, host: host, directory: directory)
+                let environment: ApprovalEnvironment
+                if let shell, let host {
+                    // Resolve on the actual host. A missing folder aborts, never falls back to HOME.
+                    let folder = host.workingDirectory.flatMap { $0.isEmpty ? nil : $0 } ?? "~"
+                    let output = TextBuffer(limit: 16_000)
+                    let command = "cd \(Self.remoteProjectPath(folder)) 2>/dev/null && pwd -P"
+                    let code = try await shell.run(command: command, timeout: 30) { output.append($0) }
+                    let canonical = output.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard code == 0, canonical.hasPrefix("/"), !canonical.contains("\n"), !canonical.contains("\r") else {
+                        throw UserFacingError(message: "folder \(folder) on \(host.name) no longer exists or is inaccessible; run stopped")
+                    }
+                    projectDirectory = canonical
+                    environment = ApprovalEnvironment(identity: "\(host.id)|\(host.address)|\(shell.hostKey)",
+                                                       directory: canonical, label: host.name)
+                    self.approvalEnvironments[self.approvalSelectionKey(for: host, hostKey: shell.hostKey)] = environment
+                    notes = await self.projectNotes(shell: shell, host: host, directory: canonical)
+                } else {
+                    environment = ApprovalEnvironment(identity: "this iPhone",
+                        directory: self.workspace.resolvingSymlinksInPath().path, label: "this iPhone")
                 }
                 let system = SystemPrompt.build(
                     custom: self.settings.systemPrompt, hostLabel: shell == nil ? nil : host?.address,
@@ -95,7 +127,11 @@ extension AppModel {
                     effort: effort)
                 // Each step re-reads the system prompt, the tools and the history so far from the cache.
                 request.promptCaching = true
-                let builtIn = ToolBox(workspace: self.workspace, shell: shell, projectDirectory: projectDirectory)
+                let box = ToolBox(workspace: self.workspace, shell: shell, projectDirectory: projectDirectory)
+                let changeEnvironment = ChangeEnvironment(identity: environment.identity, directory: environment.directory, label: environment.label)
+                let builtIn = TrackingTools(base: box, sessionID: self.session.id, environment: changeEnvironment,
+                    turn: { [weak self] in await self?.changeTurnID ?? UUID() },
+                    record: { [weak self] change in await self?.recordChange(change) })
                 // Tools of the enabled connectors come after the built-in ones, as mcp_<connector>_<tool>.
                 let remote = await self.remoteTools()
                 try Task.checkCancellation()
@@ -107,16 +143,18 @@ extension AppModel {
                     approve: { [weak self] call, summary in
                         await self?.requestApproval(
                             summary, detail: ToolBox.preview(call) ?? ToolSet.argumentsPreview(call), call: call,
-                            rule: ApprovalRule.suggested(for: call, projectDirectory: project)) ?? .deny
+                            rule: ApprovalRule.suggested(for: call, projectDirectory: project), environment: environment) ?? .deny
                     },
                     emit: { [weak self] event in await self?.handle(event) },
                     inbox: { [weak self] in await self?.takeQueued() ?? [] })
                 completed = true
+                self.postTaskNotification("Task finished")
             } catch {
                 if error is CancellationError || Task.isCancelled {
                     self.info("^C")
                 } else {
                     self.fail(error.localizedDescription)
+                    self.postTaskNotification("Task failed — open the chat for details")
                     if AppModel.isContextOverflow(error.localizedDescription) {
                         self.info("the conversation no longer fits this model. /compact summarizes it, /new starts fresh")
                     } else if let effort, AppModel.mentionsEffort(error.localizedDescription) {
@@ -170,9 +208,10 @@ extension AppModel {
         thinkingItemID = nil
         toolItems = [:]
         let queued = takeQueued()
-        session.messages += queued
+        session.messages += inflightMessages
+        inflightMessages = []
         session.updatedAt = Date()
-        storage.saveSession(session)
+        saveSessionNow()
         refreshRecents()
         let used = Self.percent(lastInputTokens, of: runContextLimit)
         if used >= 85, !contextHintShown {
@@ -202,7 +241,10 @@ extension AppModel {
                 if item.text.utf8.count > 48_000 { item.text = String(item.text.suffix(16_000)) }
             }
         case .message(let message):
+            if message.role == .user { changeTurnID = UUID() }
+            if let index = inflightMessages.firstIndex(of: message) { inflightMessages.remove(at: index) }
             session.messages.append(message)
+            scheduleSessionSave()
             if message.role == .assistant || message.role == .user {
                 assistantItemID = nil
                 thinkingItemID = nil
@@ -224,6 +266,7 @@ extension AppModel {
                     item.text += last
                 }
             }
+            scheduleSessionSave()
         case .usage(let input, let output):
             lastInputTokens = input
             let seconds = Int(Date().timeIntervalSince(runStart).rounded())
@@ -259,44 +302,58 @@ extension AppModel {
 
     /// Asks before a tool call, unless permissions are bypassed or an "Always" answer in this chat covers it.
     func requestApproval(_ summary: String, detail: String? = nil, call: ToolCall? = nil,
-                         rule: ApprovalRule? = nil) async -> ApprovalDecision {
+                         rule: ApprovalRule? = nil, environment: ApprovalEnvironment? = nil) async -> ApprovalDecision {
         if settings.approvalMode == .auto || alwaysAllow { return .allow }
-        if let call, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call) }) { return .allow }
+        if let call, let environment, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call, in: environment) }) { return .allow }
         if Task.isCancelled { return .deny }
-        pendingApproval = PendingApproval(summary: summary, detail: detail, rule: rule)
+        pendingApprovalEnvironment = environment ?? currentApprovalEnvironment
+        pendingApproval = PendingApproval(summary: summary, detail: detail, rule: rule, call: call)
         scrollTick += 1
+        postTaskNotification("Needs your approval")
         return await withCheckedContinuation { approvalContinuation = $0 }
     }
 
     func resolveApproval(_ decision: ApprovalDecision) {
         pendingApproval = nil
+        pendingApprovalEnvironment = nil
         approvalContinuation?.resume(returning: decision)
         approvalContinuation = nil
     }
 
-    /// Allows this call and the ones like it for the rest of the chat. A call too broad for a rule
-    /// (chained or privileged commands) falls back to the old allow-everything answer, only when typed.
+    /// "Always" never means bypass everything, even when invoked from a typed command.
     func allowAlways() {
-        if let rule = pendingApproval?.alwaysRule {
-            approvalRules[session.id, default: []].append(rule)
-            info("allowing \(rule.scope) for the rest of this chat")
+        if let rule = pendingApproval?.alwaysRule, let environment = pendingApprovalEnvironment {
+            let scoped = ScopedApprovalRule(rule: rule, environment: environment)
+            approvalRules[session.id, default: []].append(scoped)
+            info("allowing \(scoped.description) for the rest of this chat")
         } else {
-            alwaysAllow = true
-            info("auto-approving tool calls for the rest of this session")
+            info("Always isn't offered for sudo, chained or other broad commands; allowing this call once")
         }
         resolveApproval(.allow)
+    }
+
+    /// Shell.quote is public; leave only the leading tilde for the remote shell to expand.
+    static func remoteProjectPath(_ path: String) -> String {
+        if path == "~" { return "~" }
+        if path.hasPrefix("~/") { return "~/" + Shell.quote(String(path.dropFirst(2))) }
+        return Shell.quote(path)
     }
 
     // MARK: SSH
 
     /// The open connection to `host`, or a new one. Its notes go to the terminal tab when that asked.
-    func connect(to host: SSHHost, inTerminal: Bool = false) async throws -> SSHConnection {
-        if let connection, connectionHostID == host.id, connection.isConnected { return connection }
+    func connect(to host: SSHHost, inTerminal: Bool = false, quiet: Bool = false) async throws -> SSHConnection {
+        guard !isDemoMode else { throw UserFacingError(message: "Demo mode never connects to hosts") }
+        if let connection, connectionHostID == host.id, connectionAddress == host.address,
+           host.trustedHostKey == nil || host.trustedHostKey == connection.hostKey, connection.isConnected {
+            return connection
+        }
         await dropConnection()
         guard let secret = secrets.secret(for: host.secretKey), !secret.isEmpty else {
             throw UserFacingError(message: "no password or key stored for this host. add one in Settings › Environments")
         }
         let note: (String) -> Void = { [weak self] text in
+            guard !quiet else { return }
             if inTerminal { self?.noteTerminal(text) } else { self?.info(text) }
         }
         let credentials = SSHCredentials(
@@ -311,15 +368,27 @@ extension AppModel {
             storage.saveHosts(hosts)
             note("first connection: trusting host key \(SSHKeys.fingerprint(ofOpenSSHKey: new.hostKey))")
         }
+        homePlaceAvailable[approvalSelectionKey(for: host, hostKey: new.hostKey)] = true
+        if let index = hosts.firstIndex(where: { $0.id == host.id }) {
+            hosts[index].lastConnectedAt = Date()
+            storage.saveHosts(hosts)
+        }
+        connectionRevision += 1
         connection = new
         connectionHostID = host.id
+        connectionAddress = host.address
         return new
     }
 
     func dropConnection() async {
         let old = connection
+        if let host = hosts.first(where: { $0.id == connectionHostID }) {
+            homePlaceAvailable[approvalSelectionKey(for: host)] = false
+        }
+        connectionRevision += 1
         connection = nil
         connectionHostID = nil
+        connectionAddress = nil
         await old?.close()
     }
 
