@@ -35,10 +35,12 @@ extension AppModel {
                                   images: images.isEmpty ? nil : images)
         if isRunning {
             queuedMessages.append(message)
+            saveSessionNow()
             return
         }
         if session.messages.isEmpty { session.title = String((text.isEmpty ? attached.first?.name ?? "attachment" : text).prefix(48)) }
         session.messages.append(message)
+        saveSessionNow()
         startRun(profile: profile, model: model)
     }
 
@@ -46,6 +48,8 @@ extension AppModel {
     func takeQueued() -> [ChatMessage] {
         let queued = queuedMessages
         queuedMessages = []
+        // Remain in snapshots until the agent emits the matching completed message.
+        inflightMessages += queued
         return queued
     }
 
@@ -74,17 +78,32 @@ extension AppModel {
                     do {
                         shell = try await self.connect(to: host)
                     } catch {
-                        self.fail("ssh \(host.name): \(error.localizedDescription)")
-                        self.info("continuing without SSH")
+                        throw UserFacingError(message: "ssh \(host.name): \(error.localizedDescription). Run stopped; no on-device tools were used.")
                     }
                 }
                 try Task.checkCancellation()
                 // With a project folder on the host, the file tools work there and its AGENTS.md is read.
                 var projectDirectory: String?
                 var notes: String?
-                if let shell, let host, let directory = host.workingDirectory, !directory.isEmpty {
-                    projectDirectory = directory
-                    notes = await self.projectNotes(shell: shell, host: host, directory: directory)
+                let environment: ApprovalEnvironment
+                if let shell, let host {
+                    // Resolve on the actual host. A missing folder aborts, never falls back to HOME.
+                    let folder = host.workingDirectory.flatMap { $0.isEmpty ? nil : $0 } ?? "~"
+                    let output = TextBuffer(limit: 16_000)
+                    let command = "cd \(Self.remoteProjectPath(folder)) 2>/dev/null && pwd -P"
+                    let code = try await shell.run(command: command, timeout: 30) { output.append($0) }
+                    let canonical = output.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard code == 0, canonical.hasPrefix("/"), !canonical.contains("\n"), !canonical.contains("\r") else {
+                        throw UserFacingError(message: "folder \(folder) on \(host.name) no longer exists or is inaccessible; run stopped")
+                    }
+                    projectDirectory = canonical
+                    environment = ApprovalEnvironment(identity: "\(host.id)|\(host.address)|\(shell.hostKey)",
+                                                       directory: canonical, label: host.name)
+                    self.approvalEnvironments[self.approvalSelectionKey(for: host, hostKey: shell.hostKey)] = environment
+                    notes = await self.projectNotes(shell: shell, host: host, directory: canonical)
+                } else {
+                    environment = ApprovalEnvironment(identity: "this iPhone",
+                        directory: self.workspace.resolvingSymlinksInPath().path, label: "this iPhone")
                 }
                 let system = SystemPrompt.build(
                     custom: self.settings.systemPrompt, hostLabel: shell == nil ? nil : host?.address,
@@ -107,7 +126,7 @@ extension AppModel {
                     approve: { [weak self] call, summary in
                         await self?.requestApproval(
                             summary, detail: ToolBox.preview(call) ?? ToolSet.argumentsPreview(call), call: call,
-                            rule: ApprovalRule.suggested(for: call, projectDirectory: project)) ?? .deny
+                            rule: ApprovalRule.suggested(for: call, projectDirectory: project), environment: environment) ?? .deny
                     },
                     emit: { [weak self] event in await self?.handle(event) },
                     inbox: { [weak self] in await self?.takeQueued() ?? [] })
@@ -170,9 +189,10 @@ extension AppModel {
         thinkingItemID = nil
         toolItems = [:]
         let queued = takeQueued()
-        session.messages += queued
+        session.messages += inflightMessages
+        inflightMessages = []
         session.updatedAt = Date()
-        storage.saveSession(session)
+        saveSessionNow()
         refreshRecents()
         let used = Self.percent(lastInputTokens, of: runContextLimit)
         if used >= 85, !contextHintShown {
@@ -202,7 +222,9 @@ extension AppModel {
                 if item.text.utf8.count > 48_000 { item.text = String(item.text.suffix(16_000)) }
             }
         case .message(let message):
+            if let index = inflightMessages.firstIndex(of: message) { inflightMessages.remove(at: index) }
             session.messages.append(message)
+            scheduleSessionSave()
             if message.role == .assistant || message.role == .user {
                 assistantItemID = nil
                 thinkingItemID = nil
@@ -224,6 +246,7 @@ extension AppModel {
                     item.text += last
                 }
             }
+            scheduleSessionSave()
         case .usage(let input, let output):
             lastInputTokens = input
             let seconds = Int(Date().timeIntervalSince(runStart).rounded())
@@ -259,10 +282,11 @@ extension AppModel {
 
     /// Asks before a tool call, unless permissions are bypassed or an "Always" answer in this chat covers it.
     func requestApproval(_ summary: String, detail: String? = nil, call: ToolCall? = nil,
-                         rule: ApprovalRule? = nil) async -> ApprovalDecision {
+                         rule: ApprovalRule? = nil, environment: ApprovalEnvironment? = nil) async -> ApprovalDecision {
         if settings.approvalMode == .auto || alwaysAllow { return .allow }
-        if let call, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call) }) { return .allow }
+        if let call, let environment, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call, in: environment) }) { return .allow }
         if Task.isCancelled { return .deny }
+        pendingApprovalEnvironment = environment ?? currentApprovalEnvironment
         pendingApproval = PendingApproval(summary: summary, detail: detail, rule: rule)
         scrollTick += 1
         return await withCheckedContinuation { approvalContinuation = $0 }
@@ -270,28 +294,38 @@ extension AppModel {
 
     func resolveApproval(_ decision: ApprovalDecision) {
         pendingApproval = nil
+        pendingApprovalEnvironment = nil
         approvalContinuation?.resume(returning: decision)
         approvalContinuation = nil
     }
 
-    /// Allows this call and the ones like it for the rest of the chat. A call too broad for a rule
-    /// (chained or privileged commands) falls back to the old allow-everything answer, only when typed.
+    /// "Always" never means bypass everything, even when invoked from a typed command.
     func allowAlways() {
-        if let rule = pendingApproval?.alwaysRule {
-            approvalRules[session.id, default: []].append(rule)
-            info("allowing \(rule.scope) for the rest of this chat")
+        if let rule = pendingApproval?.alwaysRule, let environment = pendingApprovalEnvironment {
+            let scoped = ScopedApprovalRule(rule: rule, environment: environment)
+            approvalRules[session.id, default: []].append(scoped)
+            info("allowing \(scoped.description) for the rest of this chat")
         } else {
-            alwaysAllow = true
-            info("auto-approving tool calls for the rest of this session")
+            info("Always isn't offered for sudo, chained or other broad commands; allowing this call once")
         }
         resolveApproval(.allow)
+    }
+
+    /// Shell.quote is public; leave only the leading tilde for the remote shell to expand.
+    static func remoteProjectPath(_ path: String) -> String {
+        if path == "~" { return "~" }
+        if path.hasPrefix("~/") { return "~/" + Shell.quote(String(path.dropFirst(2))) }
+        return Shell.quote(path)
     }
 
     // MARK: SSH
 
     /// The open connection to `host`, or a new one. Its notes go to the terminal tab when that asked.
     func connect(to host: SSHHost, inTerminal: Bool = false) async throws -> SSHConnection {
-        if let connection, connectionHostID == host.id, connection.isConnected { return connection }
+        if let connection, connectionHostID == host.id, connectionAddress == host.address,
+           host.trustedHostKey == nil || host.trustedHostKey == connection.hostKey, connection.isConnected {
+            return connection
+        }
         await dropConnection()
         guard let secret = secrets.secret(for: host.secretKey), !secret.isEmpty else {
             throw UserFacingError(message: "no password or key stored for this host. add one in Settings › Environments")
@@ -313,6 +347,7 @@ extension AppModel {
         }
         connection = new
         connectionHostID = host.id
+        connectionAddress = host.address
         return new
     }
 
@@ -320,6 +355,7 @@ extension AppModel {
         let old = connection
         connection = nil
         connectionHostID = nil
+        connectionAddress = nil
         await old?.close()
     }
 
