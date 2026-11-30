@@ -2,121 +2,202 @@ import SwiftUI
 import TermCore
 import TermSSH
 
-/// The Settings tab: gateways, environments, connectors, agent behaviour and appearance.
+/// Connection state, this chat's permissions, notifications and the look.
 struct SettingsView: View {
     @Environment(AppModel.self) var model
+
+    private var palette: Palette { model.palette }
+    private var themes: [Theme] { [.graphite, .frost, .desktop, .crtGreen, .crtAmber, .minimalDark, .light] }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    ForEach(model.profiles) { profile in
-                        NavigationLink {
-                            GatewayEditor(profile: profile, apiKey: model.apiKey(for: profile), isNew: false)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(profile.name)
-                                    if profile.id == model.activeProfile?.id {
-                                        Image(systemName: "checkmark").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Text(profile.baseURL).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                    }
-                    NavigationLink {
-                        GatewayEditor(profile: Profile(name: "", baseURL: "https://"), apiKey: "", isNew: true)
-                    } label: {
-                        Label("Add gateway", systemImage: "plus")
-                    }
-                } header: {
-                    Text("Gateways")
-                } footer: {
-                    Text("OpenAI-compatible or Anthropic Messages endpoints: OpenRouter, OpenAI, Anthropic, a LiteLLM or other proxy, Ollama. Keys stay in this device's Keychain.")
-                }
-
-                Section {
-                    ForEach(model.hosts) { host in
-                        NavigationLink {
-                            HostEditor(host: host, secret: model.hostSecret(for: host),
-                                       passphrase: model.hostPassphrase(for: host), isNew: false)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(host.name)
-                                Text(host.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                    }
-                    NavigationLink {
-                        HostEditor(host: SSHHost(name: "", host: "", username: ""), secret: "", passphrase: "", isNew: true)
-                    } label: {
-                        Label("Add SSH environment", systemImage: "plus")
-                    }
-                } header: {
-                    Text("Environments")
-                } footer: {
-                    Text("On This iPhone the agent works in an on-device workspace. On an SSH environment it runs commands, and with a folder open it reads, edits and searches the files there.")
-                }
-
-                Section {
-                    Button {
-                        model.present(.connectors)
-                    } label: {
-                        HStack {
-                            Label("Manage connectors", systemImage: "puzzlepiece.extension")
-                            Spacer()
-                            Text(model.connectors.isEmpty ? "None" : "\(model.enabledConnectorCount) of \(model.connectors.count) on")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("Connectors")
-                } footer: {
-                    Text("Remote MCP servers (DeepWiki, Context7, GitHub or your own) whose tools the agent can use.")
-                }
-
-                Section {
-                    Picker("Permissions", selection: Binding(
-                        get: { model.settings.approvalMode },
-                        set: { model.setApproval($0) })) {
-                        Text("Ask before acting").tag(ApprovalMode.ask)
-                        Text("Bypass permissions").tag(ApprovalMode.auto)
-                    }
-                    Toggle("Always start with the default model", isOn: Binding(
-                        get: { model.settings.alwaysStartWithDefault ?? false },
-                        set: { value in model.update { $0.alwaysStartWithDefault = value } }))
-                    NavigationLink("System prompt") {
-                        TextEditor(text: binding(\.systemPrompt))
-                            .font(.system(.body, design: .monospaced))
-                            .padding(8)
-                            .navigationTitle("System prompt")
-                            .navigationBarTitleDisplayMode(.inline)
-                    }
-                } header: {
-                    Text("Agent")
-                } footer: {
-                    Text("Ask before acting: commands, file writes and web requests wait for your OK. Bypass runs them right away. New sessions can go back to the gateway's default model and effort.")
-                }
-
-                Section("Appearance") {
-                    Picker("Theme", selection: binding(\.themeID)) {
-                        ForEach(Theme.all) { theme in
-                            Text(theme.name).tag(theme.id)
-                        }
-                    }
-                    Stepper("Font size: \(Int(model.settings.fontSize))", value: binding(\.fontSize), in: 10...22, step: 1)
-                }
-
+                gateways
+                environments
+                alwaysAllowed
+                notifications
+                appearance
+                agent
+                connectors
                 Section {
                     EmptyView()
                 } footer: {
                     Text("Files the agent writes on this iPhone are in Files › On My iPhone › TermAI.\nTermAI \(Self.version)")
+                        .font(palette.small)
                 }
             }
+            .font(palette.font)
+            .foregroundStyle(palette.text)
+            .scrollContentBackground(.hidden)
+            .background(palette.background)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .task { model.refreshSettingsStatus() }
+            .alert("Notifications", isPresented: Binding(
+                get: { model.notificationMessage != nil },
+                set: { if !$0 { model.notificationMessage = nil } })) {
+                    Button("OK", role: .cancel) { model.notificationMessage = nil }
+                } message: {
+                    Text(model.notificationMessage ?? "")
+                }
         }
+    }
+
+    private var gateways: some View {
+        Section("Gateways") {
+            ForEach(model.profiles) { profile in
+                NavigationLink {
+                    GatewayEditor(profile: profile, apiKey: model.apiKey(for: profile), isNew: false)
+                } label: {
+                    SettingsStatusLabel(title: profile.name, detail: model.gatewayDetail(profile),
+                        online: model.gatewayStatuses[profile.id].map { $0.count != nil }, palette: palette)
+                }
+            }
+            NavigationLink {
+                GatewayEditor(profile: Profile(name: "", baseURL: "https://"), apiKey: "", isNew: true)
+            } label: {
+                Label("Add gateway", systemImage: "plus").foregroundStyle(palette.accent)
+            }
+        }
+        .listRowBackground(palette.surface)
+    }
+
+    private var environments: some View {
+        Section("Environments") {
+            ForEach(model.hosts) { host in
+                NavigationLink {
+                    HostEditor(host: host, secret: model.hostSecret(for: host),
+                               passphrase: model.hostPassphrase(for: host), isNew: false)
+                } label: {
+                    SettingsStatusLabel(title: host.name, detail: model.environmentDetail(host),
+                                        online: model.environmentConnected(host), palette: palette)
+                }
+            }
+            NavigationLink {
+                HostEditor(host: SSHHost(name: "", host: "", username: ""), secret: "", passphrase: "", isNew: true)
+            } label: {
+                Label("Add SSH environment", systemImage: "plus").foregroundStyle(palette.accent)
+            }
+        }
+        .listRowBackground(palette.surface)
+    }
+
+    private var alwaysAllowed: some View {
+        Section {
+            if model.activeApprovalRules.isEmpty {
+                Text("Nothing is always allowed in this chat")
+                    .font(palette.small).foregroundStyle(palette.dim)
+            }
+            ForEach(model.activeApprovalRules) { rule in
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(rule.description).font(palette.mono)
+                        Text("This chat").font(palette.small).foregroundStyle(palette.dim)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Revoke") { model.revokeApprovalRule(id: rule.id) }
+                        .font(palette.small).foregroundStyle(palette.error)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Revoke " + rule.description)
+                }
+            }
+        } header: {
+            HStack {
+                Text("Always allowed")
+                Spacer()
+                if !model.activeApprovalRules.isEmpty {
+                    Button("Revoke all") { model.revokeAllApprovalRules() }
+                        .foregroundStyle(palette.accent)
+                        .frame(minHeight: 44)
+                }
+            }
+            .textCase(nil)
+        } footer: {
+            Text(model.permissionSummary).font(palette.small)
+        }
+        .listRowBackground(palette.surface)
+    }
+
+    private var notifications: some View {
+        Section("Notifications") {
+            Toggle(isOn: Binding(
+                get: { model.settings.notificationsEnabled ?? false },
+                set: { model.setTaskNotifications($0) })) {
+                    Label("Notify when a task finishes", systemImage: "bell")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .disabled(model.notificationPermissionPending)
+        }
+        .listRowBackground(palette.surface)
+    }
+
+    private var appearance: some View {
+        Section("Appearance") {
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(themes) { theme in
+                        ThemeCard(theme: theme, selected: model.settings.themeID == theme.id, palette: palette) {
+                            model.update { $0.themeID = theme.id }
+                        }
+                    }
+                }
+                .padding(.vertical, 5)
+            }
+            .scrollIndicators(.hidden)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Text size")
+                    Spacer()
+                    Text("\(Int(((model.settings.textSizeMultiplier ?? 1) * 100).rounded()))%")
+                        .monospacedDigit().foregroundStyle(palette.dim)
+                }
+                HStack(spacing: 12) {
+                    Text("A").font(palette.small)
+                    Slider(value: Binding(
+                        get: { min(1.3, max(0.85, model.settings.textSizeMultiplier ?? 1)) },
+                        set: { value in model.update { $0.textSizeMultiplier = value } }), in: 0.85...1.3, step: 0.05)
+                        .accessibilityLabel("Text size")
+                        .accessibilityValue("\(Int(((model.settings.textSizeMultiplier ?? 1) * 100).rounded())) percent")
+                    Text("A").font(palette.title)
+                }
+                Text("Also follows your iPhone's text size, including terminal and code.")
+                    .font(palette.small).foregroundStyle(palette.dim)
+            }
+        }
+        .listRowBackground(palette.surface)
+    }
+
+    private var agent: some View {
+        Section("Agent") {
+            Picker("Permissions", selection: Binding(
+                get: { model.settings.approvalMode }, set: { model.setApproval($0) })) {
+                    Text("Ask before acting").tag(ApprovalMode.ask)
+                    Text("Bypass permissions").tag(ApprovalMode.auto)
+                }
+            Toggle("Always start with the default model", isOn: Binding(
+                get: { model.settings.alwaysStartWithDefault ?? false },
+                set: { value in model.update { $0.alwaysStartWithDefault = value } }))
+            NavigationLink("System prompt") {
+                TextEditor(text: binding(\.systemPrompt))
+                    .font(palette.mono).padding(8)
+                    .navigationTitle("System prompt").navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .listRowBackground(palette.surface)
+    }
+
+    private var connectors: some View {
+        Section("Connectors") {
+            Button { model.present(.connectors) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Manage connectors", systemImage: "puzzlepiece.extension")
+                    Text(model.connectors.isEmpty ? "None" : "\(model.enabledConnectorCount) of \(model.connectors.count) on")
+                        .font(palette.small).foregroundStyle(palette.dim)
+                }
+            }
+        }
+        .listRowBackground(palette.surface)
     }
 
     private static var version: String {
@@ -127,9 +208,56 @@ struct SettingsView: View {
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
-        Binding(
-            get: { model.settings[keyPath: keyPath] },
-            set: { value in model.update { $0[keyPath: keyPath] = value } })
+        Binding(get: { model.settings[keyPath: keyPath] },
+                set: { value in model.update { $0[keyPath: keyPath] = value } })
+    }
+}
+
+private struct SettingsStatusLabel: View {
+    let title: String
+    let detail: String
+    let online: Bool?
+    let palette: Palette
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle().fill(online == true ? palette.success : palette.faint).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(palette.font)
+                Text(detail).font(palette.small).foregroundStyle(palette.dim)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ThemeCard: View {
+    let theme: Theme
+    let selected: Bool
+    let palette: Palette
+    let select: () -> Void
+
+    var body: some View {
+        let swatch = Palette(theme: theme, fontSize: 15)
+        Button(action: select) {
+            VStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(swatch.background)
+                    .frame(width: 46, height: 30)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(swatch.accent, lineWidth: 2))
+                Text(theme.name).font(palette.small).multilineTextAlignment(.center)
+                    .foregroundStyle(selected ? palette.accent : palette.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(8)
+            .frame(width: 90)
+            .background(selected ? palette.accent.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.accent : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(theme.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -356,6 +484,7 @@ private struct GatewayEditor: View {
     }
 
     private func fetchModels() {
+        guard !model.isDemoMode else { fetchMessage = "Demo mode is offline"; return }
         isFetching = true
         fetchMessage = nil
         let baseURL = profile.baseURL.trimmingCharacters(in: .whitespaces)
