@@ -279,6 +279,19 @@ extension ChangesTests {
         let git = try await GitFileStatus.read(shell: shell, directory: root.appendingPathComponent("sub").path)
         XCTAssertEqual(git?.badges, [root.path + "/sub/a file": "?"])
         XCTAssertEqual(git?.branch, unborn?.branch)
+        // Through a symlinked path the keys follow the path the caller browsed, not the resolved one.
+        let link = root.deletingLastPathComponent().appendingPathComponent(root.lastPathComponent + "-link")
+        try? FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        defer { try? FileManager.default.removeItem(at: link) }
+        let linked = try await GitFileStatus.read(shell: shell, directory: link.appendingPathComponent("sub").path + "/")
+        XCTAssertEqual(linked?.badges, [link.path + "/sub/a file": "?"])
+    }
+
+    func testGitStatusParseStripsPrefix() {
+        let badges = GitFileStatus.parse(" M src/app/main.py\0?? src/app/new.txt\0 M other/x\0", root: "/srv/repo/src/app", prefix: "src/app/")
+        XCTAssertEqual(badges, ["/srv/repo/src/app/main.py": "M", "/srv/repo/src/app/new.txt": "?"])
+        XCTAssertEqual(GitFileStatus.parse("?? a\0", root: "/"), ["/a": "?"])
     }
 }
 #endif
