@@ -31,11 +31,8 @@ struct ChatScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if model.showsHome {
-                    ToolbarItem(placement: .topBarLeading) {
-                        PlaceHeader(title: "", palette: palette)
-                    }
-                } else {
+                // On a new chat the big prompt is the place switcher, so the header keeps only history.
+                if !model.showsHome {
                     ToolbarItem(placement: .principal) {
                         PlaceHeader(title: title, palette: palette)
                     }
@@ -342,6 +339,10 @@ private struct TimelineToolRow: View {
     }
     private var summary: String {
         let title = item.title ?? "tool"
+        // The place is already in the header: `ssh web1:app $ ls` reads as `$ ls`.
+        if title.hasPrefix("ssh "), let marker = title.range(of: " $ "), marker.upperBound < title.endIndex {
+            return "$ " + String(title[marker.upperBound...])
+        }
         return isDiff ? title.replacingOccurrences(of: #" \(\d+ → \d+ lines\)$"#, with: "", options: .regularExpression) : title
     }
     private var additions: Int { item.text.split(separator: "\n").filter { $0.hasPrefix("+ ") }.count }
