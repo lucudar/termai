@@ -138,11 +138,17 @@ final class AppModel {
     @ObservationIgnored var approvalContinuation: CheckedContinuation<ApprovalDecision, Never>?
     @ObservationIgnored var alwaysAllow = false
     /// "Always" answers per chat: each covers one command, the project's edits, a host or a connector tool.
-    @ObservationIgnored var approvalRules: [UUID: [ApprovalRule]] = [:]
+    var approvalRules: [UUID: [ScopedApprovalRule]] = [:]
+    /// Only verified, physical remote directories are eligible for standing rules.
+    var approvalEnvironments: [String: ApprovalEnvironment] = [:]
+    @ObservationIgnored var pendingApprovalEnvironment: ApprovalEnvironment?
+    @ObservationIgnored var sessionSaveTask: Task<Void, Never>?
+    @ObservationIgnored var inflightMessages: [ChatMessage] = []
     /// Messages sent while a run is going. The agent picks them up after its current step.
     @ObservationIgnored var queuedMessages: [ChatMessage] = []
     @ObservationIgnored var connection: SSHConnection?
     @ObservationIgnored var connectionHostID: UUID?
+    @ObservationIgnored var connectionAddress: String?
     @ObservationIgnored var assistantItemID: UUID?
     @ObservationIgnored var toolItems: [String: UUID] = [:]
     @ObservationIgnored var promptHistory: [String] = []
@@ -186,7 +192,8 @@ final class AppModel {
 
         // 0.6 makes Graphite the default: a theme still on the old default moves over once, and can go back.
         let adopted = "theme.graphite.adopted"
-        if settings.themeID == Theme.desktop.id, isDemo || !UserDefaults.standard.bool(forKey: adopted) {
+        if !storage.hasFailedLoad(for: "settings.json"), settings.themeID == Theme.desktop.id,
+           isDemo || !UserDefaults.standard.bool(forKey: adopted) {
             settings.themeID = Theme.graphite.id
             if !isDemo { storage.saveSettings(settings) }
         }
