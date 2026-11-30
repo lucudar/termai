@@ -43,6 +43,8 @@ struct Palette {
     /// Text and icons on an accent fill.
     var onAccent: Color { theme.isDark ? background : .white }
     var error: Color { Color(hex: theme.error) }
+    /// Warm warning text with sufficient contrast on light themes too.
+    var warning: Color { theme.isDark ? .orange : Color(hex: 0x995100) }
     var success: Color { Color(hex: theme.success) }
     var code: Color { Color(hex: theme.codeBackground) }
     var sidebar: Color { Color(hex: theme.sidebar ?? theme.codeBackground) }
