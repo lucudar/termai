@@ -302,10 +302,13 @@ struct ChatsView: View {
     @Environment(\.dismiss) var dismiss
     @State var query = ""
 
+    @State var results: [SessionSummary] = []
+    @State var pageSize = 60
+    @State var hasMore = false
+    @State var searching = false
+
     private var sessions: [SessionSummary] {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return model.recentSessions }
-        return model.recentSessions.filter { $0.title.localizedCaseInsensitiveContains(text) }
+        results.filter { model.pendingDeletedChats[$0.id] == nil }
     }
 
     var body: some View {
@@ -320,11 +323,12 @@ struct ChatsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 // Plain colours: the hierarchical styles take the button's tint inside a List.
                                 Text(summary.title)
-                                    .foregroundStyle(Color.primary)
-                                    .lineLimit(1)
+                                    .font(model.palette.font)
+                                    .foregroundStyle(model.palette.text)
+                                    .lineLimit(3)
                                 Text(summary.updatedAt.formatted(.relative(presentation: .named)))
-                                    .font(.caption)
-                                    .foregroundStyle(Color.secondary)
+                                    .font(model.palette.small)
+                                    .foregroundStyle(model.palette.dim)
                             }
                             Spacer(minLength: 8)
                             if summary.id == model.session.id {
@@ -335,17 +339,26 @@ struct ChatsView: View {
                     }
                 }
                 .onDelete { offsets in
-                    let ids = offsets.map { sessions[$0].id }
+                    let ids: [UUID] = offsets.map { sessions[$0].id }
                     ids.forEach { model.deleteSession($0) }
                 }
+                if hasMore {
+                    Button("Show more") { pageSize += 60 }
+                        .font(model.palette.font)
+                        .disabled(searching)
+                }
+                if searching { ProgressView("Searching chats…") }
             }
+            .safeAreaInset(edge: .bottom) { ChatDeletionBanner() }
             .overlay {
-                if sessions.isEmpty {
+                if sessions.isEmpty && !searching {
                     ContentUnavailableView(query.isEmpty ? "No chats yet" : "No chats match",
                                            systemImage: "bubble.left.and.bubble.right")
                 }
             }
-            .searchable(text: $query, prompt: "Search chats")
+            .searchable(text: $query, prompt: "Search titles and messages")
+            .onChange(of: query) { _, _ in pageSize = 60 }
+            .task(id: "\(query)|\(pageSize)|\(model.chatsRevision)") { await search() }
             .navigationTitle("Chats")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -364,6 +377,59 @@ struct ChatsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @MainActor
+    private func search() async {
+        searching = true
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let limit = pageSize + 1
+        let directory = model.storage.directory
+        let excluded = Set(model.pendingDeletedChats.keys)
+        if model.isDemoMode {
+            results = model.recentSessions.filter { text.isEmpty || $0.title.localizedCaseInsensitiveContains(text) }
+            hasMore = false
+            searching = false
+            return
+        }
+        // Debounce typing; a separate Storage avoids sharing JSONEncoder/Decoder across actors.
+        do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+        let worker = Task.detached(priority: .userInitiated) { () -> ([SessionSummary], [String]) in
+            let reader = Storage(directory: directory)
+            let found = reader.sessionSummaries(query: text, limit: limit, excluding: excluded,
+                                               isCancelled: { Task.isCancelled })
+            return (found, reader.takeLoadWarnings())
+        }
+        let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        guard !Task.isCancelled else { return }
+        results = Array(result.0.prefix(pageSize))
+        hasMore = result.0.count > pageSize
+        searching = false
+        for warning in result.1 { model.fail(warning) }
+    }
+
+}
+
+/// Kept outside the sheet too, so dismissing Chats does not lose the Undo action.
+struct ChatDeletionBanner: View {
+    @Environment(AppModel.self) var model
+
+    var body: some View {
+        if !model.pendingDeletedChats.isEmpty {
+            HStack(spacing: 12) {
+                Text(model.pendingDeletedChats.count == 1 ? "Chat deleted" : "Chats deleted")
+                    .foregroundStyle(model.palette.text)
+                Text("·").foregroundStyle(model.palette.dim)
+                Button("Undo") { model.undoChatDeletion() }
+                    .foregroundStyle(model.palette.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .font(model.palette.font)
+            .padding(.horizontal, 16)
+            .liquidGlass(in: Capsule())
+            .padding(8)
+            .accessibilityElement(children: .contain)
+        }
     }
 }
 
