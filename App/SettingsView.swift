@@ -5,6 +5,7 @@ import TermSSH
 /// Connection state, this chat's permissions, notifications and the look.
 struct SettingsView: View {
     @Environment(AppModel.self) var model
+    @Environment(\.dismiss) var dismiss
 
     private var palette: Palette { model.palette }
     private var themes: [Theme] { [.graphite, .frost, .desktop, .crtGreen, .crtAmber, .minimalDark, .light] }
@@ -20,17 +21,21 @@ struct SettingsView: View {
                 agent
                 connectors
                 Section {
-                    EmptyView()
-                } footer: {
-                    Text("Files the agent writes on this iPhone are in Files › On My iPhone › TermAI.\nTermAI \(Self.version)")
-                        .font(palette.small)
+                    HStack {
+                        Text("TermAI")
+                        Spacer()
+                        Text(Self.version).foregroundStyle(palette.faint)
+                    }
                 }
+                .listRowBackground(palette.background)
             }
             .font(palette.font)
             .foregroundStyle(palette.text)
             .scrollContentBackground(.hidden)
             .background(palette.background)
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .task { model.refreshSettingsStatus() }
             .alert("Notifications", isPresented: Binding(
                 get: { model.notificationMessage != nil },
@@ -58,7 +63,7 @@ struct SettingsView: View {
                 Label("Add gateway", systemImage: "plus").foregroundStyle(palette.accent)
             }
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
     }
 
     private var environments: some View {
@@ -78,7 +83,7 @@ struct SettingsView: View {
                 Label("Add SSH environment", systemImage: "plus").foregroundStyle(palette.accent)
             }
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
     }
 
     private var alwaysAllowed: some View {
@@ -89,11 +94,7 @@ struct SettingsView: View {
             }
             ForEach(model.activeApprovalRules) { rule in
                 HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(rule.description).font(palette.mono)
-                        Text("This chat").font(palette.small).foregroundStyle(palette.dim)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(rule.description).font(palette.monoSmall).lineLimit(1)
                     Spacer(minLength: 0)
                     Button("Revoke") { model.revokeApprovalRule(id: rule.id) }
                         .font(palette.small).foregroundStyle(palette.error)
@@ -113,10 +114,8 @@ struct SettingsView: View {
                 }
             }
             .textCase(nil)
-        } footer: {
-            Text(model.permissionSummary).font(palette.small)
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
     }
 
     private var notifications: some View {
@@ -124,48 +123,46 @@ struct SettingsView: View {
             Toggle(isOn: Binding(
                 get: { model.settings.notificationsEnabled ?? false },
                 set: { model.setTaskNotifications($0) })) {
-                    Label("Notify when a task finishes", systemImage: "bell")
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Task notifications")
                 }
                 .disabled(model.notificationPermissionPending)
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
     }
 
     private var appearance: some View {
         Section("Appearance") {
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(themes) { theme in
-                        ThemeCard(theme: theme, selected: model.settings.themeID == theme.id, palette: palette) {
-                            model.update { $0.themeID = theme.id }
-                        }
+            Picker("Theme", selection: Binding(
+                get: { model.settings.themeID }, set: { value in model.update { $0.themeID = value } })) {
+                    ForEach(themes) { theme in Text(theme.name).tag(theme.id) }
+                }
+                .tint(palette.faint)
+            NavigationLink {
+                Form {
+                    HStack {
+                        Text("Text size")
+                        Spacer()
+                        Text(textSizeValue).monospacedDigit().foregroundStyle(palette.faint)
                     }
-                }
-                .padding(.vertical, 5)
-            }
-            .scrollIndicators(.hidden)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Text size")
-                    Spacer()
-                    Text("\(Int(((model.settings.textSizeMultiplier ?? 1) * 100).rounded()))%")
-                        .monospacedDigit().foregroundStyle(palette.dim)
-                }
-                HStack(spacing: 12) {
-                    Text("A").font(palette.small)
                     Slider(value: Binding(
                         get: { min(1.3, max(0.85, model.settings.textSizeMultiplier ?? 1)) },
                         set: { value in model.update { $0.textSizeMultiplier = value } }), in: 0.85...1.3, step: 0.05)
-                        .accessibilityLabel("Text size")
-                        .accessibilityValue("\(Int(((model.settings.textSizeMultiplier ?? 1) * 100).rounded())) percent")
-                    Text("A").font(palette.title)
+                        .accessibilityLabel("Text size").accessibilityValue(textSizeValue)
                 }
-                Text("Also follows your iPhone's text size, including terminal and code.")
-                    .font(palette.small).foregroundStyle(palette.dim)
+                .navigationTitle("Text size").navigationBarTitleDisplayMode(.inline)
+            } label: {
+                HStack {
+                    Text("Text size")
+                    Spacer()
+                    Text(textSizeValue).foregroundStyle(palette.faint)
+                }
             }
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
+    }
+
+    private var textSizeValue: String {
+        "\(Int(((model.settings.textSizeMultiplier ?? 1) * 100).rounded()))%"
     }
 
     private var agent: some View {
@@ -184,20 +181,21 @@ struct SettingsView: View {
                     .navigationTitle("System prompt").navigationBarTitleDisplayMode(.inline)
             }
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
     }
 
     private var connectors: some View {
         Section("Connectors") {
             Button { model.present(.connectors) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Manage connectors", systemImage: "puzzlepiece.extension")
+                HStack {
+                    Text("Manage connectors").foregroundStyle(palette.text)
+                    Spacer()
                     Text(model.connectors.isEmpty ? "None" : "\(model.enabledConnectorCount) of \(model.connectors.count) on")
-                        .font(palette.small).foregroundStyle(palette.dim)
+                        .font(palette.small).foregroundStyle(palette.faint)
                 }
             }
         }
-        .listRowBackground(palette.surface)
+        .listRowBackground(palette.background)
     }
 
     private static var version: String {
@@ -222,42 +220,12 @@ private struct SettingsStatusLabel: View {
     var body: some View {
         HStack(spacing: 10) {
             Circle().fill(online == true ? palette.success : palette.faint).frame(width: 6, height: 6)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(palette.font)
-                Text(detail).font(palette.small).foregroundStyle(palette.dim)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            Text(title).font(palette.font).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(detail).font(palette.small).foregroundStyle(palette.faint)
+                .lineLimit(1).multilineTextAlignment(.trailing).layoutPriority(-1)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ThemeCard: View {
-    let theme: Theme
-    let selected: Bool
-    let palette: Palette
-    let select: () -> Void
-
-    var body: some View {
-        let swatch = Palette(theme: theme, fontSize: 15)
-        Button(action: select) {
-            VStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(swatch.background)
-                    .frame(width: 46, height: 30)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(swatch.accent, lineWidth: 2))
-                Text(theme.name).font(palette.small).multilineTextAlignment(.center)
-                    .foregroundStyle(selected ? palette.accent : palette.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(8)
-            .frame(width: 90)
-            .background(selected ? palette.accent.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.accent : .clear, lineWidth: 1.5))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(theme.name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -345,8 +313,6 @@ private struct GatewayEditor: View {
                 }
             } header: {
                 Text("Gateway credentials")
-            } footer: {
-                Text("OpenAI-compatible covers OpenAI, OpenRouter, LiteLLM, Ollama and most proxies; Anthropic Messages is for api.anthropic.com and gateways that speak its /messages. Base URL is the part before /chat/completions or /messages, usually ending in /v1. Bearer sends Authorization: Bearer <key>; x-api-key sends the key in an x-api-key header, the Anthropic default. The key is stored in the Keychain.")
             }
 
             Section {
@@ -367,8 +333,6 @@ private struct GatewayEditor: View {
                 }
             } header: {
                 Text("Custom headers")
-            } footer: {
-                Text("Sent with every request, for routing or a tenant, e.g. HTTP-Referer. Swipe left to remove one.")
             }
 
             Section {
@@ -381,8 +345,6 @@ private struct GatewayEditor: View {
                         .frame(width: 80)
                     Text("s").foregroundStyle(.secondary)
                 }
-            } footer: {
-                Text("How long to wait for the next bytes of a streamed answer before giving up. Default 300.")
             }
 
             Section {
@@ -410,8 +372,6 @@ private struct GatewayEditor: View {
                 }
             } header: {
                 Text("Models")
-            } footer: {
-                Text("With discovery on and the list empty, the model picker shows what the gateway's /models returns. A list here overrides it: one model ID per line, the first is the default.")
             }
 
             Section {
@@ -436,8 +396,6 @@ private struct GatewayEditor: View {
                     TextField("Max output tokens, default 32000", text: $maxTokensText)
                         .keyboardType(.numberPad)
                 }
-            } footer: {
-                Text("Effort goes out as reasoning_effort (Extra as xhigh), or as output_config.effort in the Anthropic format; Auto sends nothing, and models that do not reason may reject the rest. The context window drives the ring under the input and when old tool output is shortened; empty means 128k.")
             }
 
             if !isNew {
@@ -504,7 +462,7 @@ private struct GatewayEditor: View {
                     modelsText = (modelIDs + added).joined(separator: "\n")
                     fetchMessage = "\(fetched.count) models found, \(added.count) added to the list."
                 } else {
-                    fetchMessage = "\(fetched.count) models found. The picker shows them while the list above is empty."
+                    fetchMessage = "\(fetched.count) models found."
                 }
             } catch {
                 fetchMessage = "Failed: \(error.localizedDescription)"
@@ -547,8 +505,6 @@ struct HostEditor: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
             } header: {
                 Text("Project folder")
-            } footer: {
-                Text("Optional. File tools work in this folder and commands start in it; its AGENTS.md or CLAUDE.md is read. Same as /cd.")
             }
 
             Section {
@@ -572,10 +528,6 @@ struct HostEditor: View {
                 }
             } header: {
                 Text("Authentication")
-            } footer: {
-                Text(host.auth == .password
-                     ? "Stored in the Keychain on this device."
-                     : "Paste an Ed25519 or RSA private key in OpenSSH format (-----BEGIN OPENSSH PRIVATE KEY-----). Stored in the Keychain on this device.")
             }
 
             if let key = host.trustedHostKey {
@@ -584,8 +536,6 @@ struct HostEditor: View {
                     Button("Forget host key", role: .destructive) { host.trustedHostKey = nil }
                 } header: {
                     Text("Trusted host key")
-                } footer: {
-                    Text("Recorded on first connection. Connections are refused if the server presents a different key.")
                 }
             }
 

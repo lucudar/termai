@@ -2,7 +2,7 @@
 
 A coding agent for iPhone, in the spirit of Claude Code. Point it at any gateway that speaks the OpenAI-compatible or the Anthropic Messages API (base URL, API key, model IDs). On your servers it runs commands over SSH and reads, edits and searches the files of a project folder. Without a server it works in an on-device workspace. It can also fetch URLs.
 
-The app has four tabs. **Chat** is the agent: a clean new chat, your saved chats behind the clock button, a composer with a **+** menu and a model picker with reasoning effort, and two chips for where the agent works and how freely it acts. Long tasks get a plan, and each turn's tool calls fold into one progress line you can open. **Files** browses the current SSH project or on-device workspace, with numbered text previews and Git status. **Terminal** is where you run commands yourself. **Settings** holds connection status, revocable Always rules, notifications, connectors and the look. Built with the iOS 26 SDK, the bars, the composer and the cards use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
+The app has three tabs: **Chat**, **Files** and **Terminal**. Chat has one header button for saved chats, a plain new-chat home, a composer with a **+** menu and a model picker with reasoning effort. Tap the header to switch environment or folder. Tool calls form a flat timeline and the current plan fits on one line; a changes pill opens review above the composer. Files browses the current SSH project or on-device workspace, with a full-screen numbered viewer and Git change dots. Terminal is where you run commands yourself. **Settings** opens from the gear in Chats and holds connection status, revocable Always rules, notifications, connectors and the look. Built with the iOS 26 SDK, the bars and composer use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
 
 ## Install
 
@@ -16,27 +16,27 @@ The release also has `build-info.txt` (version, Xcode and SDK, and strings check
 
 ## Use
 
-First launch: tap **Add a gateway** (or open the Settings tab) and fill in the base URL and API key. `/setup` does the same step by step in the input line.
+First launch: tap **Add a gateway** (or open Settings using the gear in Chats) and fill in the base URL and API key. `/setup` does the same step by step in the input line.
 
 ### The panels
 
 | Where | What |
 | --- | --- |
-| clock (top right) | all saved chats: search titles and messages, Show more for older chats, swipe to delete with a five-second Undo; the pencil next to it starts a new chat |
+| clock (top right) | all saved chats: search titles and messages, Show more for older chats, swipe to delete with a five-second Undo; the pencil in Chats starts a new chat and the gear opens Settings |
 | new chat | empty, with **Add a gateway** until one exists |
 | **+** | add photos or files, open a folder, slash commands, open the terminal, manage connectors |
 | model chip | the models of every gateway, **Effort** (Auto, Low, Medium, High, Extra, Max), refresh the model list |
-| place chip | This iPhone, or an SSH environment and its folder: recent folders, open another, close it, add an environment |
-| agent chip | *Ask first* or *Bypass*, and how full the context window is; its menu also compacts the session |
+| chat header | This iPhone, or an SSH environment and its folder: recent folders, open another, close it, add an environment |
+| agent menu | permissions and context controls; appears for non-default permissions or when context reaches 60%, and also compacts the session |
 | ⌄ (while typing) | puts the keyboard away; tapping or dragging the chat does too |
 
 Photos go to the model as images (it needs to be a vision model). PDFs go in as their text and text files up to 400 KB are put into the prompt; other files are copied into the workspace's `Inbox/` folder. Files come through the system document picker as copies, so iCloud Drive and other file providers work. Each file shows as *Reading…* until it is ready, then with its type and size; a line over the input says it was attached, saved to `Inbox/`, or what went wrong.
 
 ### Files and Changes
 
-The **Files** tab lists folders first, shows file sizes and supports breadcrumbs, Up and pull to refresh. On SSH it shows the current Git branch and M/A/D/? badges. Tap a file for a numbered UTF-8 preview (up to 200 KB), **Ask about this file** to attach its content to your next chat prompt, or **Open in Terminal** to switch to its folder. With no SSH project selected, **Open folder…** uses the existing folder picker.
+The **Files** tab lists folders first with faint icons, monospaced names, hairline separators and no size labels. The subtitle shows the Git branch and host:path; use the leading parent button to go up and pull to refresh. The magnifier toggles a local name filter for the current listing. Modified files have a warning dot; untracked files have an accent dot. Tap a file for a full-screen numbered UTF-8 viewer (up to 200 KB), with **Ask about this file** to attach its content to your next chat prompt and **Open in Terminal** to switch to its folder. With no SSH project selected, **Open folder…** uses the existing folder picker.
 
-Agent `write_file` and `edit_file` changes are recorded per chat and turn. Open **Changes** from the review chip above the composer or the chat toolbar for per-file unified diffs and added/deleted line counts. **Undo last turn** and **Undo all** require confirmation, restore originals, delete newly created files, and tell the model what was reverted. External edits stop undo rather than being overwritten; binary, unreadable and over-512-KB files remain listed without snapshots or undo. Shell, terminal and MCP mutations cannot be tracked by these file-tool snapshots. Sidecars under `changes/<session>.json` leave old session JSON unchanged.
+Agent `write_file` and `edit_file` changes are recorded per chat and turn. Open **Changes** from the changes pill above the composer or the Files capsule for per-file unified diffs and added/deleted line counts. **Undo last turn** and **Undo all** require confirmation, restore originals, delete newly created files, and tell the model what was reverted. External edits stop undo rather than being overwritten; binary, unreadable and over-512-KB files remain listed without snapshots or undo. Shell, terminal and MCP mutations cannot be tracked by these file-tool snapshots. Sidecars under `changes/<session>.json` leave old session JSON unchanged.
 
 On an SSH Git project, **Commit & push** stages the tracked paths, commits with your message, then pushes, only after confirmation. It refuses an already-staged index to avoid accidentally committing other files. Other edits to the same tracked paths are included. Output and errors remain visible; a failed push may still have made a local commit, and undo history is retained. Review the state in Terminal before retrying. These controls are hidden on This iPhone and outside Git repos.
 
@@ -44,9 +44,9 @@ For offline CI previews, launch with `-demo -demoFiles` or `-demo -demoChanges`;
 
 The new-chat prompt accents the current folder. SSH projects show their Git branch and uncommitted path count, cached per place for a minute; unavailable Git status stays quiet. The header dot is green for the on-device workspace or a connected host, grey for unknown/offline hosts.
 
-During a run, tools form a collapsible timeline. Tap a row for output; edits include a small diff, and plans show completed progress. **Next** chips above the composer can be removed before delivery. **Stop** stays a stop while typing; use Return or the queue button to queue a prompt.
+During a run, tools form a collapsible timeline. Tap a row for output; edits include a small diff, and plans show completed progress. **Next** chips above the composer can be removed before delivery. With no text, **Stop** stops the run; while typing, send queues a follow-up.
 
-Approvals show the full action in a capped, scrollable code block (scroll both directions), optional explanations and advisory risk tags. Tags are lexical hints, not a guarantee of safety and not permission rules. **Allow once**, **Deny**, scoped **Always**, and typed `y`/`n`/`a` still work; any other reply redirects the agent. The offline screenshot flags include `-demo -demoHome`, `-demoActivity`, `-demoApproval` and `-demoQueue`.
+Approvals show a short question, the full action in a capped scrollable code block, a one-line risk summary, an optional explanation and Allow/Deny. Redirect by typing in the regular composer, not a second approval input. Tags are lexical hints, not a guarantee of safety and not permission rules. **Allow once**, **Deny**, scoped **Always**, and typed `y`/`n`/`a` still work; any other reply redirects the agent. The offline screenshot flags include `-demo -demoHome`, `-demoActivity`, `-demoApproval` and `-demoQueue`.
 
 ### Gateways
 
@@ -119,13 +119,15 @@ The ring in the agent chip and the usage line under each answer (`ctx N%`) show 
 
 Models that stream their reasoning as `reasoning_content` or `reasoning` (DeepSeek and OpenRouter, for example) show it as a dim `✻ thinking` block. Tap it to expand. It is never sent back to the model.
 
-If you switch apps mid-run, iOS gives the run about 30 seconds of background time to finish. In Settings, **Notify when a task finishes** opts into local alerts for completion, failures and approval requests while the app is inactive. iOS asks for permission; if denied, the switch stays off. Tapping an alert opens TermAI. Notifications do not extend background execution.
+If you switch apps mid-run, iOS gives the run about 30 seconds of background time to finish. In Settings, **Task notifications** opts into local alerts for completion, failures and approval requests while the app is inactive. iOS asks for permission; if denied, the switch stays off. Tapping an alert opens its chat. Approval alerts offer **Deny**, plus **Allow** (once, after device authentication) only for eligible low-risk calls. Quick Allow reuses scoped-Always eligibility and risk tags, and is conservatively limited to simple read-only shell commands, project file edits and localhost fetches; sudo/privileged, destructive, risk-tagged, chained/redirected and unknown/broad commands require in-app review. Actions match both the chat and the pending approval ID: stale alerts never approve another request. A response requests a bounded background grace (up to about 25 seconds), not unrestricted execution. Notifications are local, not remote push; a suspended or terminated run cannot be resumed by a stale alert.
 
 ### Settings and saved chats
 
+There are three tabs: **Chat**, **Files** and **Terminal**. Open **Settings** from the gear in the Chats list; **Done** closes the sheet. Files shows a plain list with a local name filter and change dots; tapping a file opens a full-screen numbered viewer. The changed-files capsule opens Changes, with edge-to-edge diffs, toolbar Undo and one Commit & push action.
+
 Gateways show a connection dot, model count and model-discovery time. Settings checks lazily with an eight-second timeout and caches successes and failures for five minutes; demo mode stays offline. Environments show **connected** or **offline**, plus the last successful connection time when known. **Always allowed** lists this chat's rules for the current environment; revoke one or **Revoke all** (including inactive environments' rules).
 
-Choose a theme from the swatch cards. **Text size** scales the app from 85% to 130%, on top of your iPhone's Dynamic Type setting. Terminal output and code keep their monospaced face and scale too; existing font-size preferences remain the base size.
+Choose a theme from the Theme picker. **Text size** scales the app from 85% to 130%, on top of your iPhone's Dynamic Type setting. Terminal output and code keep their monospaced face and scale too; existing font-size preferences remain the base size.
 
 The clock opens all saved chats, in 60-result pages. Search checks all saved titles first, then message text, one chat at a time in the background. **Show more** reveals older results. Swipe to delete and tap **Undo** within five seconds to restore a chat. Deletion is finalized after that delay or when the app backgrounds, and removes its Changes history too.
 
@@ -169,7 +171,7 @@ TermKit/            Swift package
     Anthropic.swift     the Anthropic Messages format
   Sources/TermSSH   SSH connection on top of Citadel
 App/                SwiftUI app
-  RootView.swift        tabs (Chat, Files, Terminal, Settings) and sheets
+  RootView.swift        three tabs (Chat, Files, Terminal) and sheets; Settings from Chats
   ChatView.swift        chat screen, transcript, folded activity and the plan
   FilesView.swift       project/workspace browser and numbered previews
   ChangesView.swift     per-chat diffs, undo, SSH commit and push

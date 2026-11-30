@@ -3,38 +3,34 @@ import TermCore
 
 // MARK: New chat
 
-/// A new chat, anchored over the composer: where the agent will work, set like a prompt, three things
-/// worth asking there, and the latest chats. Before any gateway exists it shows the setup step instead.
+/// A new chat: a centred place prompt and three plain starter rows.
+/// Before any gateway exists it shows the setup step instead.
 struct EmptyChatView: View {
     @Environment(AppModel.self) var model
 
-    private var recents: [SessionSummary] {
-        Array(model.recentSessions.filter { $0.id != model.session.id }.prefix(3))
-    }
-
     var body: some View {
         let palette = model.palette
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if model.profiles.isEmpty {
-                    setup(palette)
-                } else {
-                    place(palette).padding(.bottom, 18)
-                    starters(palette)
-                    recentList(palette).padding(.top, 16)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if model.profiles.isEmpty {
+                        setup(palette)
+                    } else {
+                        place(palette).padding(.bottom, 28)
+                        starters(palette)
+                    }
+                    if let status = model.homeStatus {
+                        Text(status.text)
+                            .font(palette.small)
+                            .foregroundStyle(status.kind == .error ? palette.error : palette.dim)
+                            .lineLimit(5)
+                            .padding(.top, 14)
+                    }
                 }
-                if let status = model.homeStatus {
-                    Text(status.text)
-                        .font(palette.small)
-                        .foregroundStyle(status.kind == .error ? palette.error : palette.dim)
-                        .lineLimit(5)
-                        .padding(.top, 14)
-                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .leading)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 36)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .contentShape(Rectangle())
         .onTapGesture { Keyboard.hide() }
@@ -67,14 +63,32 @@ struct EmptyChatView: View {
     }
 
     /// The environment and folder are separate runs so only the folder carries the accent.
+    /// Tapping the prompt switches environment or folder.
     private func place(_ palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            (Text(model.promptHost + ":").foregroundColor(palette.text)
-             + Text(model.promptFolder).foregroundColor(palette.accent)
-             + Text(" ❯").foregroundColor(palette.accent))
-                .font(palette.prompt)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+            Menu {
+                EnvironmentMenuContent()
+                if model.activeHost != nil {
+                    Divider()
+                    FolderMenuContent()
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    (Text(model.promptHost + ":").foregroundColor(palette.text)
+                     + Text(model.promptFolder).foregroundColor(palette.accent))
+                        .font(palette.prompt)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.faint)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel("In \(model.placeName)")
+            .accessibilityHint("Switches environment and folder")
             if let status = model.homeGitStatus {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.branch")
@@ -85,97 +99,25 @@ struct EmptyChatView: View {
                 }
                 .font(palette.monoSmall)
                 .foregroundStyle(palette.dim)
-            } else {
-                Text(model.placeDetail)
-                    .font(palette.small)
-                    .foregroundStyle(palette.dim)
-                    .lineLimit(2)
+                .accessibilityElement(children: .combine)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func starters(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("START WITH").font(palette.small).foregroundStyle(palette.dim)
-            ForEach(model.starters.indices, id: \.self) { index in
-                starterCard(model.starters[index], index: index, palette: palette)
-            }
-        }
-    }
-
-    private func starterCard(_ title: String, index: Int, palette: Palette) -> some View {
-        Button {
-            model.input = title
-            model.submit()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: starterIcon(index))
-                    .font(.system(size: 16))
-                    .foregroundStyle(palette.accent)
-                    .frame(width: 36, height: 36)
-                    .background(palette.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(palette.small.weight(.medium)).foregroundStyle(palette.text)
-                    Text(starterSubtitle(index)).font(palette.small).foregroundStyle(palette.dim)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func starterIcon(_ index: Int) -> String {
-        switch index {
-        case 0: return "magnifyingglass"
-        case 1: return "plus.forwardslash.minus"
-        default: return "checkmark"
-        }
-    }
-
-    private func starterSubtitle(_ index: Int) -> String {
-        if model.activeHost?.workingDirectory != nil {
-            switch index {
-            case 0: return model.isDemoMode ? "Reads the service log and the failing code" : "Explore the files and entry points"
-            case 1: return "Review the diff before making a change"
-            default: return "Add coverage and run the tests"
-            }
-        }
-        return ["Start with a useful task", "Explore what is here", "Get a clear explanation"][min(index, 2)]
-    }
-
-    private func recentList(_ palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Recent").foregroundStyle(palette.dim)
-                Spacer()
-                Button("All chats") { model.showChats() }
-                    .foregroundStyle(palette.accent)
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .font(palette.small.weight(.semibold))
-            ForEach(recents) { summary in
+            ForEach(model.starters, id: \.self) { title in
                 Button {
-                    model.openSession(summary.id)
+                    model.input = title
+                    model.submit()
                 } label: {
-                    HStack(spacing: 12) {
-                        Text(summary.title)
-                            .foregroundStyle(palette.text)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(summary.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
-                            .foregroundStyle(palette.faint)
-                            .monospacedDigit()
+                    HStack(spacing: 10) {
+                        Text("→").foregroundStyle(palette.faint)
+                        Text(title).foregroundStyle(palette.dim).lineLimit(1)
+                        Spacer(minLength: 0)
                     }
                     .font(palette.small)
-                    .frame(minHeight: 44)
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(palette.text.opacity(0.08)).frame(height: 0.5)
-                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -363,7 +305,10 @@ struct ChatsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button { model.sheet = .settings } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {

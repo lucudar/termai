@@ -1,7 +1,7 @@
 import SwiftUI
 import TermCore
 
-/// Chat, Files, Terminal and Settings as tabs, and every sheet in one place.
+/// Chat, Files and Terminal as tabs, and every sheet in one place.
 struct RootView: View {
     @Environment(AppModel.self) var model
 
@@ -19,9 +19,6 @@ struct RootView: View {
             TerminalScreen()
                 .tabItem { Label("Terminal", systemImage: "apple.terminal") }
                 .tag(AppTab.terminal)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
         }
         .safeAreaInset(edge: .bottom) { ChatDeletionBanner() }
         .disabled(model.changesBusy)
@@ -47,6 +44,8 @@ struct RootView: View {
                     ChatsView()
                 case .changes:
                     ChangesScreen()
+                case .settings:
+                    SettingsView()
                 }
             }
             .environment(model)
