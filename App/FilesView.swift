@@ -16,27 +16,48 @@ struct FilesScreen: View {
     @State var previewMessage: String?
     @State var previewLoading = false
     @State var requestID = UUID()
+    @State var filtering = false
+    @State var nameFilter = ""
 
     var body: some View {
         let palette = model.palette
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    breadcrumbs
-                    if !model.browserHasFolder {
-                        status("No folder open", symbol: "folder", detail: "Open a project folder on this environment.")
-                        Button("Open folder…") { model.sheet = .folder }
-                            .glassButton(prominent: true)
-                    } else if loading {
-                        ProgressView("Loading files…").frame(maxWidth: .infinity)
-                    } else if let error {
-                        status("Could not open folder", symbol: "exclamationmark.triangle", detail: error)
-                        Button("Retry") { Task { await load(directory) } }.glassButton()
-                    } else if entries.isEmpty {
-                        status("Empty folder", symbol: "folder", detail: "Pull down to refresh.")
-                    } else {
-                        fileList
+                    folderHeader
+                    if filtering {
+                        TextField("Filter names", text: $nameFilter)
+                            .font(palette.mono).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityLabel("Filter this folder by name")
                     }
+                    listing
+                }
+                .padding(.horizontal, 20).padding(.vertical, 12)
+            }
+            .refreshable { await load(directory) }
+            .background(Backdrop(palette: palette))
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !directory.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { Task { await load(parentDirectory) } } label: {
+                            Label(parentName, systemImage: "chevron.left")
+                        }
+                        .accessibilityLabel("Up to " + parentName)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        filtering.toggle()
+                        if !filtering { nameFilter = "" }
+                    } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Filter names")
+                }
+            }
+            .safeAreaInset(edge: .bottom) { changesPill }
+            .navigationDestination(isPresented: Binding(
+                get: { selectedPath != nil }, set: { if !$0 { selectedPath = nil } })) {
                     if let path = selectedPath {
                         FilePreviewCard(path: path, text: previewText, message: previewMessage,
                                         loading: previewLoading, palette: palette,
@@ -44,52 +65,68 @@ struct FilesScreen: View {
                             terminal: { model.openFileInTerminal(path: path, context: context) })
                     }
                 }
-                .padding(16)
-            }
-            .refreshable { await load(directory) }
-            .background(Backdrop(palette: palette))
-            .navigationTitle("Files")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 2) {
-                        Text("Files").font(palette.title)
-                        Menu { EnvironmentMenuContent(); if model.activeHost != nil { FolderMenuContent() } } label: {
-                            Text(model.placeName).font(palette.small).foregroundStyle(palette.dim)
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { model.sheet = .changes } label: { Image(systemName: "doc.text.magnifyingglass") }
-                        .accessibilityLabel("Review changes")
-                }
-            }
         }
         .task(id: model.browserKey) { await load("") }
     }
 
-    var breadcrumbs: some View {
-        let palette = model.palette
-        return VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Button { Task { await load(parentDirectory) } } label: { Image(systemName: "arrow.up") }
-                        .disabled(directory.isEmpty).accessibilityLabel("Up one folder")
-                    Button(model.activeHost == nil ? "This iPhone" : model.folderName) { Task { await load("") } }
-                    ForEach(Array(directory.split(separator: "/").enumerated()), id: \.offset) { item in
-                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(palette.faint)
-                        Button(String(item.element)) {
-                            let path = directory.split(separator: "/").prefix(item.offset + 1).joined(separator: "/")
-                            Task { await load(path) }
-                        }
-                    }
-                }
-                .font(palette.small)
+    @ViewBuilder var listing: some View {
+        if !model.browserHasFolder {
+            status("No folder open", symbol: "folder", detail: "Open a project folder on this environment.")
+            Button("Open folder…") { model.sheet = .folder }.glassButton(prominent: true)
+        } else if loading {
+            ProgressView("Loading files…").frame(maxWidth: .infinity)
+        } else if let error {
+            status("Could not open folder", symbol: "exclamationmark.triangle", detail: error)
+            Button("Retry") { Task { await load(directory) } }.glassButton()
+        } else if entries.isEmpty {
+            status("Empty folder", symbol: "folder", detail: "Pull down to refresh.")
+        } else if visibleEntries.isEmpty {
+            Text("No matching files").font(model.palette.small).foregroundStyle(model.palette.dim)
+        } else { fileList }
+    }
+
+    var currentFolderName: String {
+        if !directory.isEmpty { return (directory as NSString).lastPathComponent }
+        if model.isDemoMode { return "app" }
+        return model.activeHost == nil ? model.workspace.lastPathComponent : model.folderName
+    }
+    var parentName: String {
+        parentDirectory.isEmpty ? (model.isDemoMode ? "app" : (model.activeHost == nil ? model.workspace.lastPathComponent : model.folderName))
+            : (parentDirectory as NSString).lastPathComponent
+    }
+    var location: String {
+        if model.isDemoMode { return "web1:~/deploy/app" }
+        let root = model.activeHost?.workingDirectory ?? model.workspace.path
+        return (model.activeHost?.name ?? "This iPhone") + ":" + root + (directory.isEmpty ? "" : "/" + directory)
+    }
+    var visibleEntries: [FileEntry] {
+        let filter = nameFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        return filter.isEmpty ? entries : entries.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+    }
+    var folderHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(currentFolderName).font(model.palette.prompt).foregroundStyle(model.palette.text)
+            Menu {
+                EnvironmentMenuContent()
+                if model.activeHost != nil { FolderMenuContent() }
+            } label: {
+                Label((git.map { $0.branch + " · " } ?? "") + location, systemImage: "arrow.triangle.branch")
+                    .font(model.palette.monoSmall).foregroundStyle(model.palette.faint)
+                    .lineLimit(2).multilineTextAlignment(.leading)
             }
-            if let git {
-                Label("\(git.branch) · \(git.badges.count) changed", systemImage: "arrow.triangle.branch")
-                    .font(palette.small).foregroundStyle(palette.dim)
+            .accessibilityLabel("Environment and folder: " + location)
+        }
+        .padding(.bottom, 12)
+    }
+    @ViewBuilder var changesPill: some View {
+        let count = model.changedFiles.count
+        if count > 0 {
+            Button { model.sheet = .changes } label: {
+                Text("\(count) changed · Review").font(model.palette.small)
+                    .foregroundStyle(model.palette.text).padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(model.palette.surface, in: Capsule())
             }
+            .buttonStyle(.plain).padding(.vertical, 10)
         }
     }
 
@@ -99,7 +136,7 @@ struct FilesScreen: View {
     var fileList: some View {
         let palette = model.palette
         return LazyVStack(spacing: 0) {
-            ForEach(entries) { entry in
+            ForEach(visibleEntries) { entry in
                 Button {
                     let path = path(for: entry)
                     Task {
@@ -110,10 +147,9 @@ struct FilesScreen: View {
                                    selected: selectedPath == path(for: entry), palette: palette)
                 }
                 .buttonStyle(.plain)
-                if entry.id != entries.last?.id { Divider().overlay(palette.faint.opacity(0.15)) }
+                if entry.id != visibleEntries.last?.id { Divider().overlay(palette.faint.opacity(0.15)) }
             }
         }
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     func badge(for entry: FileEntry) -> String? {
@@ -138,13 +174,13 @@ struct FilesScreen: View {
         requestID = id
         let key = model.browserKey
         directory = path
+        nameFilter = ""
         loading = true; error = nil; entries = []; git = nil; context = nil
         selectedPath = nil; previewText = nil; previewMessage = nil; previewLoading = false
         if model.isDemoMode {
             directory = ""
             entries = AppModel.demoFileEntries
             git = GitFileStatus(branch: "main", badges: ["/home/deploy/app/config.py": "M", "/home/deploy/app/.env": "M"])
-            selectedPath = "config.py"; previewText = AppModel.demoConfig
             loading = false
             return
         }
@@ -193,17 +229,15 @@ struct FileBrowserRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: entry.isDirectory ? "folder" : "doc")
-                .foregroundStyle(entry.isDirectory ? palette.accent : palette.dim)
+                .foregroundStyle(palette.faint)
             Text(entry.name).font(palette.mono).foregroundStyle(palette.text).lineLimit(1)
             Spacer(minLength: 4)
-            if let badge { Text(badge).font(palette.monoSmall).foregroundStyle(palette.accent) }
-            if !entry.isDirectory, let size = entry.size {
-                Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
-                    .font(palette.small).foregroundStyle(palette.faint)
+            if let badge {
+                Circle().fill(badge.contains("?") ? palette.accent : palette.warning).frame(width: 5, height: 5)
+                    .accessibilityLabel(badge.contains("?") ? "Untracked" : "Modified")
             }
         }
-        .padding(12)
-        .background(selected ? palette.accent.opacity(0.10) : .clear)
+        .padding(.vertical, 15)
         .contentShape(Rectangle())
     }
 }
@@ -217,26 +251,23 @@ struct FilePreviewCard: View {
     var ask: () -> Void
     var terminal: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label((path as NSString).lastPathComponent, systemImage: "doc.text")
-                .font(palette.bold).foregroundStyle(palette.text)
-            if loading { ProgressView() }
-            else if let text { NumberedFileText(text: text, palette: palette) }
-            else { Text(message ?? "No preview").font(palette.small).foregroundStyle(palette.dim) }
-            ViewThatFits(in: .horizontal) {
-                HStack { askButton; terminalButton }
-                VStack(alignment: .leading) { askButton; terminalButton }
+        Group {
+            if loading { ProgressView("Loading file…") }
+            else if let text { NumberedFileText(text: text, palette: palette).padding(12) }
+            else { Text(message ?? "No preview").font(palette.small).foregroundStyle(palette.dim).padding(20) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .toolbar(.hidden, for: .tabBar)
+        .navigationTitle((path as NSString).lastPathComponent)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button(action: ask) { Label("Ask about this file", systemImage: "sparkle") }
+                    .disabled(text == nil)
+                Button(action: terminal) { Label("Open in Terminal", systemImage: "terminal") }
             }
         }
-        .padding(14).background(palette.code, in: RoundedRectangle(cornerRadius: 16))
-    }
-    var askButton: some View {
-        Button(action: ask) { Label("Ask about this file", systemImage: "sparkle") }
-            .font(palette.small).glassButton().disabled(text == nil)
-    }
-    var terminalButton: some View {
-        Button(action: terminal) { Label("Open in Terminal", systemImage: "terminal") }
-            .font(palette.small).glassButton()
     }
 }
 
@@ -272,7 +303,7 @@ struct NumberedFileText: View {
                 .font(palette.monoSmall)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: 280)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if total > Self.maxLines {
                 Text("Showing the first \(Self.maxLines) of \(total) lines.")
                     .font(palette.small).foregroundStyle(palette.dim)
