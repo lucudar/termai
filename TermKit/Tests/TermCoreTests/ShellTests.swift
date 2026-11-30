@@ -4,7 +4,9 @@ import XCTest
 final class ShellTests: XCTestCase {
     func testWrapAndParse() {
         let wrapped = ShellCommand.wrap("ls -la", in: "~/my app")
-        XCTAssertTrue(wrapped.hasPrefix("cd ~/'my app' 2>/dev/null || cd\nls -la\nprintf"))
+        XCTAssertTrue(wrapped.hasPrefix("cd ~/'my app' 2>/dev/null || { printf"))
+        XCTAssertTrue(wrapped.contains("no longer exists or is inaccessible"))
+        XCTAssertFalse(wrapped.contains("|| cd"))
         XCTAssertEqual(ShellCommand.wrap("pwd", in: nil).split(separator: "\n").first, "pwd")
         XCTAssertTrue(ShellCommand.wrap("pwd", in: "/srv/it's").hasPrefix(#"cd '/srv/it'\''s'"#))
 
