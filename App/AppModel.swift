@@ -37,9 +37,9 @@ struct ComposerNotice: Equatable {
     var isError: Bool
 }
 
-/// The tabs: chat, project files, a terminal of your own, settings.
+/// The tabs: chat, project files and a terminal of your own.
 enum AppTab: Hashable {
-    case chat, files, terminal, settings
+    case chat, files, terminal
 }
 
 /// Every sheet the app shows, from one place, so two presentations never fight over the same view.
@@ -53,6 +53,7 @@ enum AppSheet: Identifiable {
     /// Every saved chat, to open or delete one.
     case chats
     case changes
+    case settings
 
     var id: String {
         switch self {
@@ -62,6 +63,7 @@ enum AppSheet: Identifiable {
         case .connectors: return "connectors"
         case .chats: return "chats"
         case .changes: return "changes"
+        case .settings: return "settings"
         }
     }
 }
@@ -197,7 +199,10 @@ final class AppModel {
     init() {
         let files = FileManager.default
         let arguments = ProcessInfo.processInfo.arguments
-        let isDemo = arguments.contains("-demo") || arguments.contains("-demoFiles") || arguments.contains("-demoChanges") || arguments.contains("-demoActivity") || arguments.contains("-demoApproval") || arguments.contains("-demoQueue")
+        let demoFlags: Set<String> = ["-demo", "-demoHome", "-demoActivity", "-demoQueue", "-demoExpanded",
+                                      "-demoApproval", "-demoChats", "-demoSettings", "-demoSettingsRules",
+                                      "-demoFiles", "-demoChanges", "-demoTerminal", "-demoConnectors"]
+        let isDemo = arguments.contains { demoFlags.contains($0) }
         isDemoMode = isDemo
         let support: URL
         if isDemo {
@@ -230,14 +235,16 @@ final class AppModel {
 
         if isDemo {
             loadDemo(withApproval: arguments.contains("-demoApproval"), home: arguments.contains("-demoHome"))
-            if arguments.contains("-demoFiles") || arguments.contains("-demoChanges") { loadFilesChangesDemo() }
+            if !arguments.contains("-demoHome") || arguments.contains("-demoFiles") || arguments.contains("-demoChanges") {
+                loadFilesChangesDemo()
+            }
             if arguments.contains("-demoFiles") { tab = .files }
             if arguments.contains("-demoChanges") { sheet = .changes }
             if arguments.contains("-demoChats") { sheet = .chats }
             expandAllActivity = arguments.contains("-demoExpanded") || arguments.contains("-demoActivity") || arguments.contains("-demoQueue")
             if arguments.contains("-demoActivity") || arguments.contains("-demoQueue") { loadActivityDemo() }
             if arguments.contains("-demoQueue") { send("also check the nginx log") }
-            if arguments.contains("-demoSettings") || arguments.contains("-demoSettingsRules") { tab = .settings }
+            if arguments.contains("-demoSettings") || arguments.contains("-demoSettingsRules") { sheet = .settings }
             if arguments.contains("-demoSettingsRules") { loadSettingsRulesDemo() }
             if arguments.contains("-demoTerminal") {
                 loadTerminalDemo()
@@ -258,15 +265,15 @@ final class AppModel {
 
     // MARK: Navigation
 
-    /// `/config` and the gear buttons open the Settings tab.
+    /// `/config` and gear buttons open Settings as a sheet.
     var showSettings: Bool {
-        get { tab == .settings }
+        get {
+            if case .settings = sheet { return true }
+            return false
+        }
         set {
-            if newValue {
-                tab = .settings
-            } else if tab == .settings {
-                tab = .chat
-            }
+            if newValue { sheet = .settings }
+            else if case .settings = sheet { sheet = nil }
         }
     }
 
@@ -367,10 +374,10 @@ final class AppModel {
     var placeholder: String {
         if let setup { return setup.placeholder }
         if pendingApproval != nil {
-            return palette.monospaced ? "y / n / a, or say what to do instead" : "Or tell it what to do instead…"
+            return "Or tell the agent what to do"
         }
-        if isRunning { return palette.monospaced ? "queue a message · ■ stops" : "Queue a follow-up…" }
-        return palette.monospaced ? "message, /command or !shell" : "Describe a task or ask a question"
+        if isRunning { return "Queue a follow-up" }
+        return palette.monospaced ? "message, /command or !shell" : "Ask anything"
     }
 
     func update(_ change: (inout AppSettings) -> Void) {
