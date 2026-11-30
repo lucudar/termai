@@ -110,6 +110,16 @@ final class AppModel {
     /// Bumped when the transcript should jump to the bottom.
     var scrollTick = 0
     var recentSessions: [SessionSummary] = []
+    var pendingDeletedChats: [UUID: SessionSummary] = [:]
+    @ObservationIgnored var pendingDeleteTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var recentsTask: Task<Void, Never>?
+    var chatsRevision = 0
+    var gatewayStatuses: [UUID: GatewayStatus] = [:]
+    var gatewayChecks: Set<UUID> = []
+    var notificationPermissionPending = false
+    var notificationMessage: String?
+    var contentSizeCategory = UIApplication.shared.preferredContentSizeCategory
+    var connectionRevision = 0
     /// Files and photos for the next prompt.
     var attachments: [PendingAttachment] = []
     /// Names of picked files and photos still being read.
@@ -227,7 +237,8 @@ final class AppModel {
             expandAllActivity = arguments.contains("-demoExpanded") || arguments.contains("-demoActivity") || arguments.contains("-demoQueue")
             if arguments.contains("-demoActivity") || arguments.contains("-demoQueue") { loadActivityDemo() }
             if arguments.contains("-demoQueue") { send("also check the nginx log") }
-            if arguments.contains("-demoSettings") { tab = .settings }
+            if arguments.contains("-demoSettings") || arguments.contains("-demoSettingsRules") { tab = .settings }
+            if arguments.contains("-demoSettingsRules") { loadSettingsRulesDemo() }
             if arguments.contains("-demoTerminal") {
                 loadTerminalDemo()
                 tab = .terminal
@@ -290,7 +301,7 @@ final class AppModel {
     // MARK: Derived state
 
     var theme: Theme { Theme.named(settings.themeID) }
-    var palette: Palette { Palette(theme: theme, fontSize: settings.fontSize) }
+    var palette: Palette { Palette(theme: theme, fontSize: settings.fontSize, textScale: settings.textSizeMultiplier ?? 1, contentSizeCategory: contentSizeCategory) }
 
     var activeProfile: Profile? {
         profiles.first { $0.id == settings.activeProfileID } ?? profiles.first
