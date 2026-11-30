@@ -3,22 +3,28 @@ import Foundation
 /// Keeps long agent runs inside the model's context window.
 public enum ContextBudget {
     /// Rough token count: about three characters per token, plus a little per message.
-    public static func estimate(_ messages: [ChatMessage]) -> Int {
-        messages.reduce(0) { total, message in
+    public static func estimate(_ messages: [ChatMessage], tools: [ToolSpec] = []) -> Int {
+        let schemas = tools.reduce(0) { $0 + 8 + ($1.name.count + $1.description.count + $1.parametersJSON.count + 2) / 3 }
+        return messages.reduce(schemas) { total, message in
             let calls = (message.toolCalls ?? []).reduce(0) { $0 + $1.name.count + $1.arguments.count }
             // An image costs the model about a thousand tokens, whatever its data URL's length.
             let images = (message.images?.count ?? 0) * 1_000
-            return total + 4 + images + (message.content.count + calls) / 3
+            let reasoning = (message.reasoning ?? []).reduce(0) {
+                $0 + $1.text.count + ($1.signature?.count ?? 0) + ($1.redactedData?.count ?? 0)
+            }
+            return total + 4 + images + (message.content.count + calls + reasoning + 2) / 3
         }
     }
 
-    /// Once the history passes `fraction` of `limit`, shortens old tool output (keeping the newest
-    /// `keepRecent` results whole). The model can always run a tool again for the full text.
+    /// Shortens old tool output first, preferring the newest `keepRecent` results, then removes old
+    /// complete turns if necessary. `limit` includes tool schemas and `outputReserve`. The latest turn
+    /// and instructions are never silently mutilated; callers must reject an irreducible oversize result.
     public static func trimToolResults(_ messages: [ChatMessage], limit: Int, fraction: Double = 0.6,
-                                       keepRecent: Int = 6) -> [ChatMessage] {
-        guard estimate(messages) > Int(Double(limit) * fraction) else { return messages }
+                                       keepRecent: Int = 6, tools: [ToolSpec] = [], outputReserve: Int = 4_096) -> [ChatMessage] {
+        let budget = max(0, limit - max(0, outputReserve))
+        guard estimate(messages, tools: tools) > min(budget, Int(Double(max(0, limit)) * fraction)) else { return messages }
         let toolIndices = messages.indices.filter { messages[$0].role == .tool }
-        let recent = Set(toolIndices.suffix(keepRecent))
+        let recent = Set(toolIndices.suffix(max(0, keepRecent)))
         var trimmed = messages
         for index in toolIndices where !recent.contains(index) {
             let content = trimmed[index].content
@@ -27,6 +33,21 @@ public enum ContextBudget {
                 + "\n… [\(content.count - 1_000) characters trimmed to save context; run the tool again if you need them] …\n"
                 + String(content.suffix(500))
         }
+        // Recent results are preferred, not exempt from the hard budget.
+        for index in toolIndices where estimate(trimmed, tools: tools) > budget {
+            if trimmed[index].content.count > 240 {
+                trimmed[index].content = String(trimmed[index].content.prefix(120))
+                    + "\n… [tool output trimmed to fit context; run the tool again if needed]"
+            }
+        }
+        // Drop whole old turns, never orphaning tool results from their assistant calls.
+        while estimate(trimmed, tools: tools) > budget {
+            let turns = trimmed.indices.filter { trimmed[$0].role == .user }
+            guard turns.count > 1 else { break }
+            trimmed.removeSubrange(turns[0]..<turns[1])
+        }
+        // System prompt, tools, and the latest turn can themselves be too large. The caller must
+        // reject that request rather than silently mutilating instructions or tool-call arguments.
         return trimmed
     }
 }
