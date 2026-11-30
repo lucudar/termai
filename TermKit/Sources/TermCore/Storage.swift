@@ -114,14 +114,40 @@ public final class Storage {
         try? FileManager.default.removeItem(at: sessionsDirectory.appendingPathComponent("\(id.uuidString).json"))
     }
 
-    /// Most recently updated first.
-    public func sessionSummaries() -> [SessionSummary] {
+    /// Scan on a worker-owned Storage instance. One session is decoded at a time, with only
+    /// `limit` summaries retained per match kind. Title matches precede message matches.
+    /// A nil limit preserves the original all-summaries API. Cancellation stops the scan.
+    public func sessionSummaries(query: String = "", limit: Int? = nil, excluding: Set<UUID> = [],
+                                 isCancelled: () -> Bool = { false }) -> [SessionSummary] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cap = max(0, limit ?? Int.max)
+        guard cap > 0 else { return [] }
         let files = (try? FileManager.default.contentsOfDirectory(at: sessionsDirectory, includingPropertiesForKeys: nil)) ?? []
-        return files.compactMap { url -> SessionSummary? in
-            guard url.pathExtension == "json", UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
-                  let session = read(Session.self, from: "sessions/" + url.lastPathComponent) else { return nil }
-            return SessionSummary(id: session.id, title: session.title, updatedAt: session.updatedAt)
+        var titles: [SessionSummary] = []
+        var messages: [SessionSummary] = []
+        func retain(_ summary: SessionSummary, in list: inout [SessionSummary]) {
+            list.append(summary)
+            if limit != nil {
+                list.sort { $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt }
+            }
+            if list.count > cap { list.removeLast() }
         }
-        .sorted { $0.updatedAt > $1.updatedAt }
+        for url in files {
+            if isCancelled() { break }
+            guard url.pathExtension == "json", let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                  !excluding.contains(id),
+                  let session = read(Session.self, from: "sessions/" + url.lastPathComponent) else { continue }
+            let summary = SessionSummary(id: session.id, title: session.title, updatedAt: session.updatedAt)
+            if text.isEmpty || session.title.localizedCaseInsensitiveContains(text) {
+                retain(summary, in: &titles)
+            } else if session.messages.contains(where: { $0.content.localizedCaseInsensitiveContains(text) }) {
+                retain(summary, in: &messages)
+            }
+        }
+        if limit == nil {
+            titles.sort { $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt }
+            messages.sort { $0.updatedAt == $1.updatedAt ? $0.id.uuidString < $1.id.uuidString : $0.updatedAt > $1.updatedAt }
+        }
+        return Array((titles + messages).prefix(cap))
     }
 }
