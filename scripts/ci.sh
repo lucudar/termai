@@ -247,14 +247,16 @@ print(next(d["udid"] for k in keys for d in runtimes[k] if d["name"].startswith(
     sleep 45
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
-    for theme in desktop dark crt-green crt-amber light; do shoot "$udid" "$theme" -theme "$theme"; done
+    for theme in graphite frost desktop dark crt-green crt-amber light; do shoot "$udid" "$theme" -theme "$theme"; done
     shoot "$udid" home -demoHome
-    shoot "$udid" activity -demoExpanded
+    shoot "$udid" activity -demoActivity
     shoot "$udid" chats -demoChats
     shoot "$udid" approval -demoApproval
     shoot "$udid" settings -demoSettings
     shoot "$udid" terminal -demoTerminal
     shoot "$udid" connectors -demoConnectors
+    shoot "$udid" files -demoFiles
+    shoot "$udid" changes -demoChanges
 }
 
 case "${1:-}" in
