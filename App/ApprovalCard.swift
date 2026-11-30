@@ -20,14 +20,9 @@ struct ApprovalBar: View {
         }
         if call?.name == "ssh_exec" {
             let count = commands.count
-            return "Run " + (count == 1 ? "command" : "\(count) commands") + " on \(model.environmentName)?"
+            return "Run " + (count == 1 ? "command" : "\(count) commands") + "?"
         }
         return "Allow this action?"
-    }
-    private var subtitle: String {
-        let steps: [PlanStep] = model.session.transcript.last(where: { $0.isPlan }).map { Plan.parse($0.text) } ?? []
-        let current = steps.firstIndex(where: { $0.status == .inProgress })
-        return "in " + model.promptFolder + (current.map { " · plan step \($0 + 1) of \(steps.count)" } ?? "")
     }
     private var tags: [RiskTag] {
         guard let call else { return [] }
@@ -56,10 +51,11 @@ struct ApprovalBar: View {
             // short request does not leave an empty gap above the buttons.
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    riskTags
                     commandBlock
+                    if !tags.isEmpty { riskTags }
                     if let reason = call?.string("reason") ?? call?.string("explanation"), !reason.isEmpty {
-                        Text(reason).font(palette.small).foregroundStyle(palette.dim)
+                        Text(reason).font(palette.small).foregroundStyle(palette.faint)
+                            .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -68,8 +64,6 @@ struct ApprovalBar: View {
             .frame(height: min(max(detailHeight, 1), 270))
             .scrollBounceBehavior(.basedOnSize)
             actions
-            alwaysRow
-            redirectField
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,37 +72,24 @@ struct ApprovalBar: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: isFile ? "doc.badge.gearshape" : "terminal")
-                .foregroundStyle(palette.warning)
-                .frame(width: 40, height: 40)
-                .background(palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(question).font(palette.bold).foregroundStyle(palette.text)
-                Text(subtitle).font(palette.small).foregroundStyle(palette.dim)
-            }
-        }
+        Text(question).font(palette.bold).foregroundStyle(palette.text)
     }
 
     private var riskTags: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(tags) { tag in
-                    Text(tag.title).font(palette.small)
-                        .foregroundStyle(palette.warning)
-                        .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(palette.warning.opacity(0.12), in: Capsule())
-                }
-            }
+            Label(tags.map { $0.title }.joined(separator: " · "), systemImage: "exclamationmark.triangle")
+                .font(palette.small)
+                .foregroundStyle(palette.warning)
+                .lineLimit(1)
         }
         .accessibilityLabel(tags.map { $0.title }.joined(separator: ", "))
     }
 
     private var commandBlock: some View {
-        ScrollView([.horizontal, .vertical]) {
+        ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 8) {
                 if call?.name == "ssh_exec" {
-                    Text(commands.count > 1 ? TextLines.numbered(command, from: 1) : command)
+                    Text(command)
                         .font(palette.monoSmall).foregroundStyle(palette.text).textSelection(.enabled)
                 } else {
                     Text(approval.summary).font(palette.monoSmall).foregroundStyle(palette.text).textSelection(.enabled)
@@ -119,7 +100,8 @@ struct ApprovalBar: View {
             }
             .padding(12)
         }
-        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 180, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.sidebar, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityHint("Scroll to read the full action")
     }
@@ -133,31 +115,22 @@ struct ApprovalBar: View {
                     .background(palette.surface, in: Capsule())
             }
             Button { model.resolveApproval(.allow) } label: {
-                Text(palette.monospaced ? "[y] Allow once" : "Allow once")
+                Text(palette.monospaced ? "[y] Allow" : "Allow")
                     .font(palette.bold).foregroundStyle(palette.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(palette.accent, in: Capsule())
             }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var alwaysRow: some View {
-        Group {
+            .accessibilityLabel("Allow once")
             if let rule = offeredRule {
                 Button { model.allowAlways() } label: {
-                    Label(rule.title + " · " + scopeDescription, systemImage: "checkmark.shield")
+                    Text(palette.monospaced ? "[a] Always" : "Always")
                         .font(palette.small).foregroundStyle(palette.dim)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .frame(minWidth: 44, minHeight: 46)
                 }
-                .buttonStyle(.plain)
-            } else {
-                Label("Always is off for this one — never offered for sudo, chained or redirected commands", systemImage: "lock")
-                    .font(palette.small).foregroundStyle(palette.dim)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityLabel(rule.title + " · " + scopeDescription)
             }
         }
+        .buttonStyle(.plain)
     }
 
     private var scopeDescription: String {
@@ -165,24 +138,4 @@ struct ApprovalBar: View {
         return environment.label + ":" + environment.directory + " · this chat"
     }
 
-    private var redirectField: some View {
-        @Bindable var model = model
-        return HStack(spacing: 4) {
-            TextField("Or tell the agent what to do instead…", text: $model.input)
-                .font(palette.small).foregroundStyle(palette.text)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .focused(inputFocused).submitLabel(.send).onSubmit { model.submit() }
-            Button { model.submit() } label: {
-                Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(palette.onAccent)
-                    .frame(width: 28, height: 28).background(palette.accent, in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("Send reply to agent")
-        }
-        .padding(.leading, 12)
-        .background(palette.surface, in: Capsule())
-    }
 }
