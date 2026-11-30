@@ -42,6 +42,7 @@ public final class Storage {
         decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         try? FileManager.default.createDirectory(at: sessionsDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: directory.appendingPathComponent("changes"), withIntermediateDirectories: true)
     }
 
     private var sessionsDirectory: URL { directory.appendingPathComponent("sessions", isDirectory: true) }
@@ -100,7 +101,16 @@ public final class Storage {
         read(Session.self, from: "sessions/\(id.uuidString).json")
     }
 
+    public func loadChanges(sessionID: UUID) -> [FileChange] {
+        read([FileChange].self, from: "changes/\(sessionID.uuidString).json", fallback: []) ?? []
+    }
+
+    public func saveChanges(_ changes: [FileChange], sessionID: UUID) {
+        write(changes, to: "changes/\(sessionID.uuidString).json")
+    }
+
     public func deleteSession(id: UUID) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("changes/\(id.uuidString).json"))
         try? FileManager.default.removeItem(at: sessionsDirectory.appendingPathComponent("\(id.uuidString).json"))
     }
 
