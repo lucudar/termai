@@ -90,6 +90,7 @@ extension AppModel {
 
     func refreshRecents() {
         recentSessions = Array(storage.sessionSummaries().prefix(60))
+        showStorageWarnings()
     }
 
     func newSession() {
@@ -98,6 +99,7 @@ extension AppModel {
     }
 
     func openSession(_ id: UUID) {
+        defer { showStorageWarnings() }
         guard !isRunning else { return info("busy. ^C stops the current run") }
         guard id != session.id else { return }
         guard let loaded = storage.loadSession(id: id) else {
@@ -132,7 +134,7 @@ extension AppModel {
 
     func setApproval(_ mode: ApprovalMode) {
         update { $0.approvalMode = mode }
-        if mode == .ask { alwaysAllow = false }
+        if mode == .ask { revokeAllApprovalRules() }
     }
 
     /// The folder menu's "Open folder…": the same as `/cd <path>`.
