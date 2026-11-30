@@ -24,7 +24,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: TermAI
-        CFBundleShortVersionString: "0.6.0"
+        CFBundleShortVersionString: "0.7.0"
         CFBundleVersion: "5"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
