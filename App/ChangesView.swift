@@ -27,10 +27,9 @@ struct ChangesScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    summary(files, palette: palette)
                     if files.isEmpty {
-                        Text("No file changes in this chat yet. Agent write_file and edit_file changes appear here; shell commands and MCP tools are not tracked.")
-                            .font(palette.font).foregroundStyle(palette.dim)
+                        Text("No file changes in this chat yet.")
+                            .font(palette.font).foregroundStyle(palette.dim).padding(.horizontal, 20)
                     }
                     ForEach(files) { file in
                         FileChangeCard(change: file.change, diff: file.diff, palette: palette)
@@ -43,15 +42,28 @@ struct ChangesScreen: View {
                     }
                     if model.changesBusy { ProgressView("Working…").frame(maxWidth: .infinity) }
                 }
-                .padding(16)
+                .padding(.vertical, 16)
             }
             .background(Backdrop(palette: palette))
             .navigationTitle("Changes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() }.disabled(model.changesBusy) }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 2) {
+                        Text("Changes").font(palette.title).foregroundStyle(palette.text)
+                        summary(files, palette: palette)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Undo last turn", role: .destructive) { confirmation = .last }
+                        Button("Undo all changes", role: .destructive) { confirmation = .all }
+                    } label: { Image(systemName: "arrow.uturn.backward") }
+                    .accessibilityLabel("Undo changes")
+                    .disabled(model.fileChanges.isEmpty || model.isRunning || model.changesBusy)
+                }
             }
-            .safeAreaInset(edge: .bottom) { actions(palette: palette) }
             .confirmationDialog(confirmationTitle, isPresented: confirmationBinding, titleVisibility: .visible) {
                 confirmationButtons
             } message: { Text(confirmationMessage) }
@@ -101,55 +113,28 @@ struct ChangesScreen: View {
     func summary(_ files: [ReviewedFile], palette: Palette) -> some View {
         let additions: Int = files.reduce(0) { $0 + ($1.diff?.additions ?? 0) }
         let deletions: Int = files.reduce(0) { $0 + ($1.diff?.deletions ?? 0) }
-        let places: [String] = Array(Set(files.map { $0.change.environment.label + " · " + $0.change.environment.directory })).sorted()
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Text("+\(additions)").foregroundStyle(palette.success)
-                Text("−\(deletions)").foregroundStyle(palette.error)
-                Text("\(files.count) files changed").foregroundStyle(palette.text)
-            }
-            .font(palette.bold)
-            ForEach(places, id: \.self) { place in
-                Text(place).font(palette.small).foregroundStyle(palette.dim).lineLimit(2)
-            }
-            Text("This chat · text snapshots up to 512 KB · shell/MCP edits excluded")
-                .font(palette.small).foregroundStyle(palette.faint)
+        return HStack(spacing: 5) {
+            Text("+\(additions)").foregroundStyle(palette.success)
+            Text("−\(deletions)").foregroundStyle(palette.error)
+            Text("· \(files.count) files").foregroundStyle(palette.faint)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .font(palette.monoSmall)
     }
 
     func commitEditor(palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("COMMIT MESSAGE" + (branch.map { " · " + $0 } ?? ""))
-                .font(palette.small).foregroundStyle(palette.dim)
+        VStack(alignment: .leading, spacing: 16) {
             TextField("Commit message", text: $commitMessage, axis: .vertical)
-                .lineLimit(3...6).font(palette.font).foregroundStyle(palette.text)
-                .padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            Text("Undo history is retained after committing. Nothing is pushed until you confirm.")
-                .font(palette.small).foregroundStyle(palette.faint)
-        }
-    }
-
-    func actions(palette: Palette) -> some View {
-        VStack(spacing: 10) {
-            HStack {
-                Menu {
-                    Button("Undo last turn", role: .destructive) { confirmation = .last }
-                    Button("Undo all", role: .destructive) { confirmation = .all }
-                } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .glassButton().tint(palette.error)
-                .disabled(model.fileChanges.isEmpty || model.isRunning || model.changesBusy)
-                Spacer()
-                if commitEnvironment != nil, !model.changedFiles.isEmpty {
-                    Button { confirmation = .commit } label: { Label("Commit & push", systemImage: "arrow.up") }
-                        .glassButton(prominent: true).tint(palette.accent)
-                        .disabled(commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isRunning || model.changesBusy)
-                }
+                .lineLimit(1...6).font(palette.font).foregroundStyle(palette.text)
+                .padding(.vertical, 10)
+                .overlay(alignment: .bottom) { Rectangle().fill(palette.faint.opacity(0.25)).frame(height: 0.5) }
+            Button { confirmation = .commit } label: {
+                Text(branch.map { "Commit & push to " + $0 } ?? "Commit & push")
+                    .frame(maxWidth: .infinity)
             }
-            if model.isRunning { Text("Wait for the agent to finish before undoing or committing.").font(palette.small).foregroundStyle(palette.dim) }
+            .glassButton(prominent: true).tint(palette.accent)
+            .disabled(commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isRunning || model.changesBusy)
         }
-        .padding(16).background(.ultraThinMaterial)
+        .padding(.horizontal, 20).padding(.top, 12)
     }
 
     @MainActor
@@ -181,8 +166,8 @@ struct FileChangeCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "doc")
-                    Text(change.path).lineLimit(1).truncationMode(.middle)
+                    Text((change.path as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        .accessibilityLabel(change.path)
                     Spacer(minLength: 4)
                     if let diff {
                         Text("+\(diff.additions)").foregroundStyle(palette.success)
@@ -193,13 +178,14 @@ struct FileChangeCard: View {
                 .font(palette.monoSmall).foregroundStyle(palette.text)
             }
             .buttonStyle(.plain)
+            .padding(.horizontal, 20).padding(.vertical, 10)
             if expanded {
                 if let diff { UnifiedDiffView(text: diff.unified, palette: palette) }
-                else { Text("Binary, larger than 512 KB, or unreadable: listed without diff or undo.")
+                else { Text("Preview unavailable")
                     .font(palette.small).foregroundStyle(palette.dim) }
             }
         }
-        .padding(14).background(palette.code, in: RoundedRectangle(cornerRadius: 16))
+
     }
 }
 
@@ -209,7 +195,7 @@ struct UnifiedDiffView: View {
     @State private var visibleWidth: CGFloat = 0
 
     var body: some View {
-        let allLines = text.components(separatedBy: "\n")
+        let allLines = text.components(separatedBy: "\n").filter { !isFileHeader($0) }
         let lines = Array(allLines.prefix(600))
         VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal) {
@@ -218,14 +204,20 @@ struct UnifiedDiffView: View {
                         let line = lines[index]
                         Text(line.isEmpty ? " " : line)
                             .foregroundStyle(color(line))
-                            // Row tints reach the card edge even when every line is short.
+                            .padding(.horizontal, 20)
+                            // Row tints reach the screen edge even when every line is short.
                             .frame(minWidth: visibleWidth, maxWidth: .infinity, alignment: .leading)
                             .background(background(line))
                     }
                 }
                 .font(palette.monoSmall).textSelection(.enabled)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { visibleWidth = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, width in visibleWidth = width }
+                }
+            }
             if allLines.count > 600 {
                 Text("Preview limited to 600 lines; counts include the whole diff.")
                     .font(palette.small).foregroundStyle(palette.dim)
@@ -241,7 +233,7 @@ struct UnifiedDiffView: View {
         if isFileHeader(line) { return palette.faint }
         if line.hasPrefix("+") { return palette.success }
         if line.hasPrefix("-") { return palette.error }
-        if line.hasPrefix("@@") { return palette.accent }
+        if line.hasPrefix("@@") { return palette.accent.opacity(0.65) }
         return palette.dim
     }
 
