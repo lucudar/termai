@@ -14,10 +14,13 @@ struct PendingApproval: Identifiable, Equatable {
     /// What "Always" adds for the rest of the chat; nil when the call is too broad to repeat unasked.
     var rule: ApprovalRule? = nil
 
+    /// Original call retained for full commands, risk hints and optional agent explanation.
+    var call: ToolCall? = nil
+
     /// The rule "Always" offers. Edits and writes always have one, also in demo mode where no call exists.
     var alwaysRule: ApprovalRule? {
         if let rule { return rule }
-        if summary.hasPrefix("edit ") || summary.hasPrefix("write ") { return ApprovalRule(kind: .edits, value: "") }
+        if call == nil, (summary.hasPrefix("edit ") || summary.hasPrefix("write ")) { return ApprovalRule(kind: .edits, value: "") }
         return nil
     }
 }
@@ -34,9 +37,9 @@ struct ComposerNotice: Equatable {
     var isError: Bool
 }
 
-/// The tabs: chat with the agent, a terminal of your own, settings.
+/// The tabs: chat, project files, a terminal of your own, settings.
 enum AppTab: Hashable {
-    case chat, terminal, settings
+    case chat, files, terminal, settings
 }
 
 /// Every sheet the app shows, from one place, so two presentations never fight over the same view.
@@ -49,6 +52,7 @@ enum AppSheet: Identifiable {
     case connectors
     /// Every saved chat, to open or delete one.
     case chats
+    case changes
 
     var id: String {
         switch self {
@@ -57,6 +61,7 @@ enum AppSheet: Identifiable {
         case .folder: return "folder"
         case .connectors: return "connectors"
         case .chats: return "chats"
+        case .changes: return "changes"
         }
     }
 }
@@ -116,6 +121,13 @@ final class AppModel {
     /// Prompt tokens of the last request: the context ring and `ctx %`.
     var lastInputTokens = 0
 
+    // Browsing and per-session change sidecars (not part of Session JSON).
+    var fileChanges: [FileChange] = []
+    var changesBusy = false
+    var changesOutput: String?
+    var isDemoMode = false
+    @ObservationIgnored var changeTurnID = UUID()
+
     // The terminal tab.
     var terminalLines: [TerminalLine] = []
     var terminalInput = ""
@@ -145,7 +157,13 @@ final class AppModel {
     @ObservationIgnored var sessionSaveTask: Task<Void, Never>?
     @ObservationIgnored var inflightMessages: [ChatMessage] = []
     /// Messages sent while a run is going. The agent picks them up after its current step.
-    @ObservationIgnored var queuedMessages: [ChatMessage] = []
+    var queuedMessages: [ChatMessage] = []
+    var queuedTranscriptIDs: [UUID] = []
+    /// Per-place home metadata; failed probes are cached too, with a short retry interval.
+    var homeGitStatuses: [String: GitFileStatus] = [:]
+    var homePlaceAvailable: [String: Bool] = [:]
+    @ObservationIgnored var homeProbeDates: [String: Date] = [:]
+    @ObservationIgnored var homeProbes: Set<String> = []
     @ObservationIgnored var connection: SSHConnection?
     @ObservationIgnored var connectionHostID: UUID?
     @ObservationIgnored var connectionAddress: String?
@@ -169,7 +187,8 @@ final class AppModel {
     init() {
         let files = FileManager.default
         let arguments = ProcessInfo.processInfo.arguments
-        let isDemo = arguments.contains("-demo")
+        let isDemo = arguments.contains("-demo") || arguments.contains("-demoFiles") || arguments.contains("-demoChanges") || arguments.contains("-demoActivity") || arguments.contains("-demoApproval") || arguments.contains("-demoQueue")
+        isDemoMode = isDemo
         let support: URL
         if isDemo {
             // Screenshot mode: sample content, nothing read from or written to real storage.
@@ -201,8 +220,13 @@ final class AppModel {
 
         if isDemo {
             loadDemo(withApproval: arguments.contains("-demoApproval"), home: arguments.contains("-demoHome"))
+            if arguments.contains("-demoFiles") || arguments.contains("-demoChanges") { loadFilesChangesDemo() }
+            if arguments.contains("-demoFiles") { tab = .files }
+            if arguments.contains("-demoChanges") { sheet = .changes }
             if arguments.contains("-demoChats") { sheet = .chats }
-            expandAllActivity = arguments.contains("-demoExpanded")
+            expandAllActivity = arguments.contains("-demoExpanded") || arguments.contains("-demoActivity") || arguments.contains("-demoQueue")
+            if arguments.contains("-demoActivity") || arguments.contains("-demoQueue") { loadActivityDemo() }
+            if arguments.contains("-demoQueue") { send("also check the nginx log") }
             if arguments.contains("-demoSettings") { tab = .settings }
             if arguments.contains("-demoTerminal") {
                 loadTerminalDemo()
