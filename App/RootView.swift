@@ -1,7 +1,7 @@
 import SwiftUI
 import TermCore
 
-/// Chat, Terminal and Settings as tabs, and every sheet in one place.
+/// Chat, Files, Terminal and Settings as tabs, and every sheet in one place.
 struct RootView: View {
     @Environment(AppModel.self) var model
 
@@ -13,6 +13,9 @@ struct RootView: View {
             ChatScreen()
                 .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
                 .tag(AppTab.chat)
+            FilesScreen()
+                .tabItem { Label("Files", systemImage: "folder") }
+                .tag(AppTab.files)
             TerminalScreen()
                 .tabItem { Label("Terminal", systemImage: "apple.terminal") }
                 .tag(AppTab.terminal)
@@ -20,6 +23,7 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
+        .disabled(model.changesBusy)
         .minimizingTabBar()
         // Dragging any list or transcript puts the keyboard away, so the tab bar is never stuck under it.
         .scrollDismissesKeyboard(.interactively)
@@ -40,6 +44,8 @@ struct RootView: View {
                     ConnectorsView()
                 case .chats:
                     ChatsView()
+                case .changes:
+                    ChangesScreen()
                 }
             }
             .environment(model)
