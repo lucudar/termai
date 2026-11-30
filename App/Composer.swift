@@ -364,7 +364,7 @@ private struct AgentChip: View {
     let palette: Palette
 
     var body: some View {
-        let bypass = model.settings.approvalMode == .auto
+        let bypass = model.settings.approvalMode == .auto || model.alwaysAllow
         let fraction = model.contextFraction
         let ring = fraction >= 0.85 ? palette.error : palette.dim
         Menu {
@@ -375,7 +375,7 @@ private struct AgentChip: View {
                     if bypass {
                         Text("Ask before acting")
                     } else {
-                        Label("Ask before acting", systemImage: "checkmark")
+                        Label(model.permissionSummary, systemImage: "checkmark")
                     }
                 }
                 Button {
@@ -422,8 +422,7 @@ private struct AgentChip: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel(bypass ? "Bypassing permissions, context \(model.contextPercent)%"
-                                   : "Asking before acting, context \(model.contextPercent)%")
+        .accessibilityLabel("\(model.permissionSummary), context \(model.contextPercent)%")
     }
 }
 
@@ -535,6 +534,10 @@ private struct ApprovalBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            } else {
+                Text("Always isn't offered for sudo, chained or other broad commands")
+                    .font(palette.small)
+                    .foregroundStyle(palette.dim)
             }
         }
         .padding(14)
