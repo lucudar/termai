@@ -38,7 +38,7 @@ extension AppModel {
                 return fail("usage: /approve ask|auto")
             }
             info(settings.approvalMode == .ask
-                 ? "approval: ask before commands, file writes and web requests"
+                 ? "approval: \(permissionSummary.lowercased()) for commands, file writes and web requests"
                  : "approval: auto. tool calls run without asking")
         case "theme":
             if args.isEmpty {
@@ -80,7 +80,7 @@ extension AppModel {
     }
 
     func startNewSession() {
-        storage.saveSession(session)
+        saveSessionNow()
         session = Session()
         alwaysAllow = false
         usageLine = nil
@@ -195,6 +195,7 @@ extension AppModel {
     }
 
     func sessionsCommand(_ args: String) {
+        defer { showStorageWarnings() }
         if args.isEmpty {
             listedSessions = Array(storage.sessionSummaries().prefix(20))
             let formatter = DateFormatter()
@@ -213,7 +214,7 @@ extension AppModel {
     }
 
     func resume(_ loaded: Session) {
-        storage.saveSession(session)
+        saveSessionNow()
         session = loaded
         alwaysAllow = false
         usageLine = nil
