@@ -4,6 +4,7 @@ import TermCore
 /// Bottom approval card. It shares the normal input routing, including typed y/n/a and redirection.
 struct ApprovalBar: View {
     @Environment(AppModel.self) var model
+    @State private var detailHeight: CGFloat = 160
     let approval: PendingApproval
     let palette: Palette
     var inputFocused: FocusState<Bool>.Binding
@@ -51,16 +52,21 @@ struct ApprovalBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            // Hug the content and only scroll once it is taller than 270 points, so a
+            // short request does not leave an empty gap above the buttons.
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     riskTags
                     commandBlock
                     if let reason = call?.string("reason") ?? call?.string("explanation"), !reason.isEmpty {
                         Text(reason).font(palette.small).foregroundStyle(palette.dim)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
             }
-            .frame(maxHeight: 270)
+            .frame(height: min(max(detailHeight, 1), 270))
+            .scrollBounceBehavior(.basedOnSize)
             actions
             alwaysRow
             redirectField
