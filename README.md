@@ -2,13 +2,13 @@
 
 A coding agent for iPhone, in the spirit of Claude Code. Point it at any gateway that speaks the OpenAI-compatible or the Anthropic Messages API (base URL, API key, model IDs). On your servers it runs commands over SSH and reads, edits and searches the files of a project folder. Without a server it works in an on-device workspace. It can also fetch URLs.
 
-The app has four tabs. **Chat** is the agent: a clean new chat, your saved chats behind the clock button, a composer with a **+** menu and a model picker with reasoning effort, and two chips for where the agent works and how freely it acts. Long tasks get a plan, and each turn's tool calls fold into one progress line you can open. **Files** browses the current SSH project or on-device workspace, with numbered text previews and Git status. **Terminal** is where you run commands yourself. **Settings** holds gateways, environments, connectors and the look. Built with the iOS 26 SDK, the bars, the composer and the cards use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
+The app has four tabs. **Chat** is the agent: a clean new chat, your saved chats behind the clock button, a composer with a **+** menu and a model picker with reasoning effort, and two chips for where the agent works and how freely it acts. Long tasks get a plan, and each turn's tool calls fold into one progress line you can open. **Files** browses the current SSH project or on-device workspace, with numbered text previews and Git status. **Terminal** is where you run commands yourself. **Settings** holds connection status, revocable Always rules, notifications, connectors and the look. Built with the iOS 26 SDK, the bars, the composer and the cards use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
 
 ## Install
 
 Every push builds an unsigned IPA on GitHub Actions.
 
-1. Download the IPA from the [**latest** release](../../releases/tag/latest), which every successful build on `main` replaces. `TermAI-<version>-<build>.ipa` has a new name for every build, so an older download cannot be mixed up with it; `TermAI-unsigned.ipa` is the same file under a link that never changes. The IPA is also attached to each **Build** run under *Actions*.
+1. Download the IPA from the [**latest** release](../../releases/tag/latest), which every successful build on `main` replaces. `TermAI-<version>-<build>.ipa` has a new name for every build, so an older download cannot be mixed up with it; `TermAI-unsigned.ipa` is the same file under a link that never changes. The IPA is also attached to each **Build** run under *Actions*. Preview branches have rolling prereleases under `preview-<branch>` (with `/` replaced by `-`).
 2. Sign and install it with your sideloading tool (AltStore, Sideloadly, TrollStore, or your own certificate).
 3. Check what is installed: the bottom of Settings shows `TermAI <version> (<build>)`, and the build is the run number in the release title. Until a gateway exists, the new chat shows the commit too.
 
@@ -22,7 +22,7 @@ First launch: tap **Add a gateway** (or open the Settings tab) and fill in the b
 
 | Where | What |
 | --- | --- |
-| clock (top right) | your saved chats: search, open one, swipe to delete; the pencil next to it starts a new chat |
+| clock (top right) | all saved chats: search titles and messages, Show more for older chats, swipe to delete with a five-second Undo; the pencil next to it starts a new chat |
 | new chat | empty, with **Add a gateway** until one exists |
 | **+** | add photos or files, open a folder, slash commands, open the terminal, manage connectors |
 | model chip | the models of every gateway, **Effort** (Auto, Low, Medium, High, Extra, Max), refresh the model list |
@@ -119,7 +119,15 @@ The ring in the agent chip and the usage line under each answer (`ctx N%`) show 
 
 Models that stream their reasoning as `reasoning_content` or `reasoning` (DeepSeek and OpenRouter, for example) show it as a dim `✻ thinking` block. Tap it to expand. It is never sent back to the model.
 
-If you switch apps mid-run, iOS gives the run about 30 seconds of background time to finish.
+If you switch apps mid-run, iOS gives the run about 30 seconds of background time to finish. In Settings, **Notify when a task finishes** opts into local alerts for completion, failures and approval requests while the app is inactive. iOS asks for permission; if denied, the switch stays off. Tapping an alert opens TermAI. Notifications do not extend background execution.
+
+### Settings and saved chats
+
+Gateways show a connection dot, model count and model-discovery time. Settings checks lazily with an eight-second timeout and caches successes and failures for five minutes; demo mode stays offline. Environments show **connected** or **offline**, plus the last successful connection time when known. **Always allowed** lists this chat's rules for the current environment; revoke one or **Revoke all** (including inactive environments' rules).
+
+Choose a theme from the swatch cards. **Text size** scales the app from 85% to 130%, on top of your iPhone's Dynamic Type setting. Terminal output and code keep their monospaced face and scale too; existing font-size preferences remain the base size.
+
+The clock opens all saved chats, in 60-result pages. Search checks all saved titles first, then message text, one chat at a time in the background. **Show more** reveals older results. Swipe to delete and tap **Undo** within five seconds to restore a chat. Deletion is finalized after that delay or when the app backgrounds, and removes its Changes history too.
 
 ### Endpoints
 
@@ -171,7 +179,7 @@ App/                SwiftUI app
   Connectors.swift      Manage connectors
   Attachments.swift     photos and files from the pickers
   Glass.swift           Liquid Glass, with a material fallback before iOS 26
-  SettingsView.swift    gateways, environments, connectors, agent, appearance
+  SettingsView.swift    connection status, Always rules, notifications, themes, text size
   AppModel*.swift       state and actions, split by area
 project.yml         XcodeGen project definition
 scripts/            CI steps (ci.sh), app icon, CI failure reports
