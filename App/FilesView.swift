@@ -243,19 +243,40 @@ struct FilePreviewCard: View {
 struct NumberedFileText: View {
     var text: String
     var palette: Palette
+    static let maxLines = 4_000
+
     var body: some View {
-        let lines = text.components(separatedBy: "\n")
-        ScrollView([.vertical, .horizontal]) {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                ForEach(lines.indices, id: \.self) { index in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text("\(index + 1)").foregroundStyle(palette.faint).frame(width: 40, alignment: .trailing)
-                        Text(lines[index].isEmpty ? " " : lines[index]).foregroundStyle(palette.text)
+        var lines = text.components(separatedBy: "\n")
+        if lines.count > 1, lines.last == "" { lines.removeLast() }
+        let total = lines.count
+        let shown = Array(lines.prefix(Self.maxLines))
+        let numbers = shown.indices.map { String($0 + 1) }.joined(separator: "\n")
+        let code = shown.joined(separator: "\n")
+        return VStack(alignment: .leading, spacing: 6) {
+            // Two text columns instead of a row per line: long lines scroll sideways
+            // instead of wrapping, and line numbers stay aligned with the code.
+            ScrollView(.vertical) {
+                HStack(alignment: .top, spacing: 10) {
+                    Text(numbers)
+                        .foregroundStyle(palette.faint)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(code)
+                            .foregroundStyle(palette.text)
+                            .fixedSize()
+                            .textSelection(.enabled)
                     }
                 }
+                .font(palette.monoSmall)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(palette.monoSmall).textSelection(.enabled)
+            .frame(height: 280)
+            if total > Self.maxLines {
+                Text("Showing the first \(Self.maxLines) of \(total) lines.")
+                    .font(palette.small).foregroundStyle(palette.dim)
+            }
         }
-        .frame(height: 280)
     }
 }
