@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- **Minimal design**: three tabs (Chat, Files, Terminal); Settings opens from the gear in Chats. One header button, a plain new-chat home, flat timeline and one-line plan keep attention on the task. A changes pill opens review above the composer.
+- **Approvals**: a shorter card with the command, risk and Allow/Deny; redirect through the composer instead of a second input.
+- **Files**: plain folder list with local name filtering and change dots; a full-screen numbered viewer with Ask and Terminal actions.
+- **Changes**: totals in the title, edge-to-edge diffs without file headers or disclaimers, Undo in the toolbar, and one Commit & push action.
+- **Settings**: compact value rows, status dots and Done, retaining connections, scoped rules, appearance and notifications.
+- **Notifications**: Allow once / Deny for the exact pending approval, with authentication for Allow and a short background grace. Privileged, destructive, risk-tagged, chained/redirected and unknown/broad commands never get quick Allow; stale alerts do nothing. Other requests can be reviewed in the app.
+
 ## 0.7.0
 
 - **Safety**: standing approval rules are bound to the verified SSH host and physical project folder, with safer command prefixes and truthful permission summaries. SSH failures stop remote runs instead of falling back to on-device tools. On-device paths stay inside the workspace; shell counts, streaming event framing/completion and schema/reasoning-aware context budgets are checked.
