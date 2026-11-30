@@ -63,13 +63,32 @@ struct EmptyChatView: View {
     }
 
     /// The environment and folder are separate runs so only the folder carries the accent.
+    /// Tapping the prompt switches environment or folder.
     private func place(_ palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            (Text(model.promptHost + ":").foregroundColor(palette.text)
-             + Text(model.promptFolder).foregroundColor(palette.accent))
-                .font(palette.prompt)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+            Menu {
+                EnvironmentMenuContent()
+                if model.activeHost != nil {
+                    Divider()
+                    FolderMenuContent()
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    (Text(model.promptHost + ":").foregroundColor(palette.text)
+                     + Text(model.promptFolder).foregroundColor(palette.accent))
+                        .font(palette.prompt)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.faint)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel("In \(model.placeName)")
+            .accessibilityHint("Switches environment and folder")
             if let status = model.homeGitStatus {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.branch")
@@ -80,9 +99,9 @@ struct EmptyChatView: View {
                 }
                 .font(palette.monoSmall)
                 .foregroundStyle(palette.dim)
+                .accessibilityElement(children: .combine)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func starters(_ palette: Palette) -> some View {
