@@ -80,8 +80,10 @@ extension AppModel {
     }
 
     func startNewSession() {
+        guard !changesBusy else { return }
         saveSessionNow()
         session = Session()
+        refreshChanges()
         alwaysAllow = false
         usageLine = nil
         lastInputTokens = 0
@@ -190,6 +192,7 @@ extension AppModel {
     }
 
     func selectHost(_ id: UUID?) {
+        guard !changesBusy else { return }
         update { $0.activeHostID = id }
         if connectionHostID != id { Task { await dropConnection() } }
     }
@@ -214,8 +217,10 @@ extension AppModel {
     }
 
     func resume(_ loaded: Session) {
+        guard !changesBusy else { return }
         saveSessionNow()
         session = loaded
+        refreshChanges()
         alwaysAllow = false
         usageLine = nil
         lastInputTokens = 0
@@ -261,6 +266,7 @@ extension AppModel {
     }
 
     func setWorkingDirectory(_ path: String?, for hostID: UUID) {
+        guard !changesBusy else { return }
         guard let index = hosts.firstIndex(where: { $0.id == hostID }) else { return }
         hosts[index].workingDirectory = path
         if let path { hosts[index].remember(directory: path) }
