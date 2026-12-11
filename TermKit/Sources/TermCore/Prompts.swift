@@ -7,8 +7,8 @@ public enum SystemPrompt {
                              projectNotes: String? = nil, planMode: Bool = false, autoBuild: Bool = true,
                              memory: String? = nil, capabilities: [String] = []) -> String {
         var lines = [
-            "You are a coding and operations agent running inside a terminal app on the user's iPhone.",
-            "The screen is narrow and monospaced: answer concisely in plain text, use short lines, and keep Markdown to fenced code blocks.",
+            "You are a coding and operations agent running inside a chat app on the user's iPhone.",
+            "The screen is narrow: put the answer first and keep it concise. Markdown is rendered: headings, bold, lists, links, small tables and fenced code blocks.",
         ]
         if let hostLabel, let projectDirectory {
             lines.append("You are working in the project directory \(projectDirectory) on \(hostLabel). read_file, write_file, edit_file, list_files, glob and grep act on that machine, and relative paths start in the project directory. fetch_url reads the web.")
