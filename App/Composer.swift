@@ -2,8 +2,8 @@ import SwiftUI
 import TermCore
 import UIKit
 
-/// One input row, with exceptional permissions/context and queued prompts shown only when relevant.
-/// The place (environment and folder) moved to the chat header in 0.6.
+/// The input card: the text on top and the controls under it. Exceptional permissions, the context ring
+/// and queued prompts show only when relevant. The place (environment and folder) is in the chat header.
 struct Composer: View {
     @Environment(AppModel.self) var model
     var inputFocused: FocusState<Bool>.Binding
@@ -46,17 +46,27 @@ struct Composer: View {
         return nil
     }
 
+    /// Two rows in one card: the text has the full width, and the controls sit under it. Left: what to
+    /// add and how the agent works (plan or build). Right: the model, the permissions and context, send.
     private func inputSurface(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             if let notice = model.composerNotice {
                 NoticeLine(notice: notice, palette: palette)
+                    .padding(.leading, 12)
             }
             if !model.attachments.isEmpty || !model.attachmentsLoading.isEmpty {
                 AttachmentStrip(palette: palette)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 6)
             }
+            inputRow
+                .padding(.leading, 14)
+                .padding(.trailing, 6)
+                .padding(.top, 2)
             HStack(alignment: .center, spacing: 0) {
                 PlusMenu(palette: palette)
-                inputRow
+                ModeChip(palette: palette)
+                Spacer(minLength: 4)
                 if !model.isRunning && model.pendingApproval == nil { ModelMenu(palette: palette) }
                 if model.settings.approvalMode != .ask || model.alwaysAllow
                     || !model.activeApprovalRules.isEmpty || model.contextFraction >= 0.6 {
@@ -90,7 +100,7 @@ struct Composer: View {
             .submitLabel(.send)
             .focused(inputFocused)
             .onSubmit(send)
-            .frame(minHeight: 44)
+            .frame(minHeight: 40)
             if model.isRunning && model.pendingApproval == nil
                 && (!model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty) {
                 Button(action: send) {
@@ -221,6 +231,25 @@ private struct PlusMenu: View {
                           systemImage: "puzzlepiece.extension")
                 }
             }
+            // One chat goes on: a new topic clears what the model remembers of it, the chat stays.
+            Section {
+                Button {
+                    model.newSession()
+                } label: {
+                    Label("New topic", systemImage: "square.and.pencil")
+                }
+                .disabled(model.session.messages.isEmpty || model.isRunning)
+                Button {
+                    model.present(.chats)
+                } label: {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                }
+                Button {
+                    model.present(.settings)
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+            }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))
@@ -287,7 +316,7 @@ private struct ModelMenu: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 4)
-                .frame(minWidth: 44, maxWidth: 100, minHeight: 44)
+                .frame(minWidth: 44, maxWidth: 150, minHeight: 44)
                 .contentShape(Rectangle())
         }
         // A plain label: iOS 26 would otherwise draw its own tinted capsule around every menu.
