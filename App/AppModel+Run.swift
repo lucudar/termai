@@ -15,7 +15,7 @@ extension AppModel {
         guard !changesBusy else { return }
         guard let profile = activeProfile else { return fail("no gateway yet. add one in settings, or type /setup") }
         guard let model = activeModel else { return fail("no model selected. pick one in the model menu or use /model <id>") }
-        // One chat grows without end: its older part moves under History before it slows things down.
+        // One chat grows without end: its older part moves under Recents before it slows things down.
         rollOverIfNeeded()
         let attached = attachments
         attachments = []
@@ -173,7 +173,7 @@ extension AppModel {
                 self.postTaskNotification("Task finished")
             } catch {
                 if error is CancellationError || Task.isCancelled {
-                    self.info("^C")
+                    self.info("stopped")
                     outcome = "stopped"
                 } else {
                     self.fail(error.localizedDescription)
@@ -394,8 +394,8 @@ extension AppModel {
 
     // MARK: SSH
 
-    /// The open connection to `host`, or a new one. Its notes go to the terminal tab when that asked.
-    func connect(to host: SSHHost, inTerminal: Bool = false, quiet: Bool = false) async throws -> SSHConnection {
+    /// The open connection to `host`, or a new one. Unless `quiet`, the chat says what it is doing.
+    func connect(to host: SSHHost, quiet: Bool = false) async throws -> SSHConnection {
         guard !isDemoMode else { throw UserFacingError(message: "Demo mode never connects to hosts") }
         if let connection, connectionHostID == host.id, connectionAddress == host.address,
            host.trustedHostKey == nil || host.trustedHostKey == connection.hostKey, connection.isConnected {
@@ -407,7 +407,7 @@ extension AppModel {
         }
         let note: (String) -> Void = { [weak self] text in
             guard !quiet else { return }
-            if inTerminal { self?.noteTerminal(text) } else { self?.info(text) }
+            self?.info(text)
         }
         let credentials = SSHCredentials(
             host: host.host, port: host.port, username: host.username,
@@ -447,7 +447,7 @@ extension AppModel {
 
     /// `!command`: run directly on the active host and tell the model what happened.
     func runShell(_ command: String) {
-        guard !isRunning else { return info("busy. ^C stops the current run") }
+        guard !isRunning else { return info("busy. stop the current run first") }
         guard let host = activeHost else {
             return fail("no SSH host selected. add one in /config, then pick it with /host <name>")
         }
@@ -482,7 +482,7 @@ extension AppModel {
             } catch {
                 self.mutateItem(itemID) { $0.status = .failed }
                 if error is CancellationError || Task.isCancelled {
-                    self.info("^C")
+                    self.info("stopped")
                 } else {
                     self.fail("ssh \(host.name): \(error.localizedDescription)")
                 }
