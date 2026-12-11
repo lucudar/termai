@@ -7,7 +7,7 @@ extension AppModel {
     static let lastChatKey = "chat.last"
     /// A chat whose new topic is not on disk yet: a chat with an empty context is not written.
     static let topicResetKey = "chat.topicReset"
-    /// The line a new topic leaves in the transcript.
+    /// The line a new topic leaves in the transcript. The chat draws it as a divider.
     static let topicMark = "· · ·  new topic  · · ·"
     static let rollOverRows = 400
     static let rowsKeptOnScreen = 60
@@ -44,7 +44,7 @@ extension AppModel {
     }
 
     /// One chat grows without end. Past a few hundred rows the older part moves into its own entry under
-    /// History, so saving and drawing stay quick. The model's context goes on unchanged.
+    /// Recents in the menu, so saving and drawing stay quick. The model's context goes on unchanged.
     func rollOverIfNeeded() {
         let rows = session.transcript
         guard !isRunning, !changesBusy, !isDemoMode, rows.count > Self.rollOverRows else { return }
@@ -58,7 +58,7 @@ extension AppModel {
                               messages: [note], transcript: older)
         storage.saveSession(archive)
         var kept = Array(rows[cut...])
-        kept.insert(TranscriptItem(kind: .info, text: "earlier messages are under History (the clock button)"), at: 0)
+        kept.insert(TranscriptItem(kind: .info, text: "earlier messages are in the menu, under Recents"), at: 0)
         session.transcript = kept
         session.createdAt = Date()
         saveSessionNow()

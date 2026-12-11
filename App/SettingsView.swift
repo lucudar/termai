@@ -8,7 +8,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
 
     private var palette: Palette { model.palette }
-    private var themes: [Theme] { [.graphite, .frost, .desktop, .crtGreen, .crtAmber, .minimalDark, .light] }
 
     var body: some View {
         NavigationStack {
@@ -144,11 +143,14 @@ struct SettingsView: View {
         .listRowBackground(palette.background)
     }
 
+    /// Light, dark, or whatever iOS is in, and the text size.
     private var appearance: some View {
         Section("Appearance") {
             Picker("Theme", selection: Binding(
-                get: { model.settings.themeID }, set: { value in model.update { $0.themeID = value } })) {
-                    ForEach(themes) { theme in Text(theme.name).tag(theme.id) }
+                get: { model.appearanceID }, set: { model.setAppearance($0) })) {
+                    Text("System").tag(AppModel.autoAppearance)
+                    Text("Light").tag(Theme.paper.id)
+                    Text("Dark").tag(Theme.dusk.id)
                 }
                 .tint(palette.faint)
             NavigationLink {
