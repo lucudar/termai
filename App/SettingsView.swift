@@ -2,7 +2,7 @@ import SwiftUI
 import TermCore
 import TermSSH
 
-/// Connection state, this chat's permissions, notifications and the look.
+/// Connection state, this chat's permissions, what a running task shows, the look and the agent's switches.
 struct SettingsView: View {
     @Environment(AppModel.self) var model
     @Environment(\.dismiss) var dismiss
@@ -58,7 +58,8 @@ struct SettingsView: View {
                 }
             }
             NavigationLink {
-                GatewayEditor(profile: Profile(name: "", baseURL: "https://"), apiKey: "", isNew: true)
+                // The address starts empty: whatever is typed is the address.
+                GatewayEditor(profile: Profile(name: "", baseURL: ""), apiKey: "", isNew: true)
             } label: {
                 Label("Add gateway", systemImage: "plus").foregroundStyle(palette.accent)
             }
@@ -118,14 +119,27 @@ struct SettingsView: View {
         .listRowBackground(palette.background)
     }
 
+    /// What a running task shows outside the app, and whether it goes on there.
     private var notifications: some View {
-        Section("Notifications") {
+        let prefs = Prefs.shared
+        // Read here, so the section follows the switches.
+        let live = prefs.liveActivity
+        let keep = prefs.keepAlive
+        return Section {
             Toggle(isOn: Binding(
                 get: { model.settings.notificationsEnabled ?? false },
                 set: { model.setTaskNotifications($0) })) {
                     Text("Task notifications")
                 }
                 .disabled(model.notificationPermissionPending)
+            Toggle("Dynamic Island and Lock Screen", isOn: Binding(
+                get: { live }, set: { prefs.setLiveActivity($0) }))
+            Toggle("Keep working in the background", isOn: Binding(
+                get: { keep }, set: { prefs.setKeepAlive($0) }))
+        } header: {
+            Text("While a task runs")
+        } footer: {
+            Text("The Dynamic Island and the Lock Screen show the step the agent is on and how far the plan is. To keep working in the background TermAI plays silence while a task runs; music and calls are not interrupted.")
         }
         .listRowBackground(palette.background)
     }
@@ -166,20 +180,38 @@ struct SettingsView: View {
     }
 
     private var agent: some View {
-        Section("Agent") {
+        let prefs = Prefs.shared
+        // Read here, so the section follows the switches and the mode chip in the composer.
+        let planFirst = prefs.planMode
+        let autoBuild = prefs.autoBuild
+        let autoCompact = prefs.autoCompact
+        return Section {
             Picker("Permissions", selection: Binding(
                 get: { model.settings.approvalMode }, set: { model.setApproval($0) })) {
                     Text("Ask before acting").tag(ApprovalMode.ask)
                     Text("Bypass permissions").tag(ApprovalMode.auto)
                 }
-            Toggle("Always start with the default model", isOn: Binding(
+            Toggle("Plan first", isOn: Binding(
+                get: { planFirst }, set: { model.setPlanMode($0) }))
+            Toggle("After planning, build by itself", isOn: Binding(
+                get: { autoBuild }, set: { prefs.setAutoBuild($0) }))
+            Toggle("Compact a full context by itself", isOn: Binding(
+                get: { autoCompact }, set: { prefs.setAutoCompact($0) }))
+            Toggle("New topics start with the default model", isOn: Binding(
                 get: { model.settings.alwaysStartWithDefault ?? false },
                 set: { value in model.update { $0.alwaysStartWithDefault = value } }))
+            NavigationLink("Memory") {
+                MemoryEditor()
+            }
             NavigationLink("System prompt") {
                 TextEditor(text: binding(\.systemPrompt))
                     .font(palette.mono).padding(8)
                     .navigationTitle("System prompt").navigationBarTitleDisplayMode(.inline)
             }
+        } header: {
+            Text("Agent")
+        } footer: {
+            Text("With Plan first the agent only reads and searches until it has a plan, then it switches to building. Memory holds what it should know in every topic.")
         }
         .listRowBackground(palette.background)
     }
@@ -267,8 +299,26 @@ private struct GatewayEditor: View {
             .filter { !$0.name.isEmpty }
     }
 
+    /// The address as it is saved and used: `https://` is put in front when none is typed.
+    private var address: String { AppModel.normalizedBaseURL(profile.baseURL) }
+
     private var canSave: Bool {
-        !profile.name.trimmingCharacters(in: .whitespaces).isEmpty && URL(string: profile.baseURL)?.host != nil
+        !profile.name.trimmingCharacters(in: .whitespaces).isEmpty && URL(string: address)?.host != nil
+    }
+
+    /// The gateway as the form has it now: what Save stores and what a model test talks to.
+    private var draft: Profile {
+        var saved = profile
+        saved.name = saved.name.trimmingCharacters(in: .whitespaces)
+        saved.baseURL = address
+        saved.models = modelIDs
+        saved.contextWindow = Profile.parseContextWindow(contextText)
+        saved.idleTimeout = Double(timeoutText.trimmingCharacters(in: .whitespaces)).flatMap { $0 >= 5 ? $0 : nil }
+        saved.maxTokens = Int(maxTokensText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+        let list = cleanHeaders
+        saved.headers = list.isEmpty ? nil : list
+        if let chosen = saved.defaultModel, !saved.pickerModels.contains(chosen) { saved.defaultModel = nil }
+        return saved
     }
 
     var body: some View {
@@ -284,7 +334,7 @@ private struct GatewayEditor: View {
                     }
                 }
                 LabeledContent("Credential kind", value: "Static API key")
-                TextField("https://llm-gateway.example.com/v1", text: $profile.baseURL)
+                TextField("Base URL, e.g. llm-gateway.example.com/v1", text: $profile.baseURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 HStack {
                     Group {
@@ -313,6 +363,8 @@ private struct GatewayEditor: View {
                 }
             } header: {
                 Text("Gateway credentials")
+            } footer: {
+                Text("Type the address as it is. If it has no scheme, https:// is put in front when it is saved.")
             }
 
             Section {
@@ -370,6 +422,19 @@ private struct GatewayEditor: View {
                 if let fetchMessage {
                     Text(fetchMessage).font(.caption).foregroundStyle(.secondary)
                 }
+                // One short request to every model: which ones answer, and how fast.
+                NavigationLink {
+                    ModelTestView(profile: draft, apiKey: apiKey, models: candidates,
+                                  pick: { id in profile.defaultModel = id })
+                } label: {
+                    HStack {
+                        Text("Test models")
+                        Spacer()
+                        Text(candidates.isEmpty ? "fetch the list first" : "\(candidates.count)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(candidates.isEmpty || !canSave)
             } header: {
                 Text("Models")
             }
@@ -427,17 +492,7 @@ private struct GatewayEditor: View {
     }
 
     private func save() {
-        var saved = profile
-        saved.name = saved.name.trimmingCharacters(in: .whitespaces)
-        saved.baseURL = saved.baseURL.trimmingCharacters(in: .whitespaces)
-        saved.models = modelIDs
-        saved.contextWindow = Profile.parseContextWindow(contextText)
-        saved.idleTimeout = Double(timeoutText.trimmingCharacters(in: .whitespaces)).flatMap { $0 >= 5 ? $0 : nil }
-        saved.maxTokens = Int(maxTokensText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
-        let list = cleanHeaders
-        saved.headers = list.isEmpty ? nil : list
-        if let chosen = saved.defaultModel, !saved.pickerModels.contains(chosen) { saved.defaultModel = nil }
-        model.saveProfile(saved, apiKey: apiKey)
+        model.saveProfile(draft, apiKey: apiKey)
         dismiss()
     }
 
@@ -445,7 +500,7 @@ private struct GatewayEditor: View {
         guard !model.isDemoMode else { fetchMessage = "Demo mode is offline"; return }
         isFetching = true
         fetchMessage = nil
-        let baseURL = profile.baseURL.trimmingCharacters(in: .whitespaces)
+        let baseURL = address
         let key = apiKey
         let scheme = profile.auth
         let format = profile.format

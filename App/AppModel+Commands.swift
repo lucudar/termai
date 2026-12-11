@@ -30,6 +30,9 @@ extension AppModel {
         case "profile": profileCommand(args)
         case "host": hostCommand(args)
         case "cd": cdCommand(args)
+        case "plan": planCommand(args)
+        case "build": buildCommand()
+        case "memory": memoryCommand(args)
         case "compact": compactCommand()
         case "approve":
             if let mode = ApprovalMode(rawValue: args.lowercased()) {
@@ -79,24 +82,30 @@ extension AppModel {
         }
     }
 
+    /// One chat for everything: a new topic keeps the chat and its history on screen, and the model starts
+    /// with a fresh context. Standing "Always" answers end with the topic.
     func startNewSession() {
         guard !changesBusy else { return }
-        saveSessionNow()
-        session = Session()
-        refreshChanges()
-        alwaysAllow = false
-        usageLine = nil
-        lastInputTokens = 0
-        contextHintShown = false
-        notesCache = [:]
         attachments = []
+        notesCache = [:]
         if settings.alwaysStartWithDefault == true, let profile = activeProfile {
             update {
                 $0.activeModel = profile.preferredModel
                 $0.effort = profile.defaultEffort
             }
         }
-        refreshRecents()
+        // Nothing said since the last mark: there is no context to drop.
+        guard !session.messages.isEmpty else { return }
+        saveSessionNow()
+        session.messages = []
+        revokeAllApprovalRules()
+        usageLine = nil
+        lastInputTokens = 0
+        contextHintShown = false
+        append(.info, Self.topicMark)
+        // A chat with an empty context is not written to disk, so the reset is noted until the next prompt is.
+        if !isDemoMode { UserDefaults.standard.set(session.id.uuidString, forKey: Self.topicResetKey) }
+        scrollTick += 1
     }
 
     func effortCommand(_ args: String) {
@@ -219,8 +228,9 @@ extension AppModel {
     func resume(_ loaded: Session) {
         guard !changesBusy else { return }
         saveSessionNow()
-        session = loaded
-        refreshChanges()
+        adopt(loaded)
+        // The app reopens the chat it was last in.
+        if !isDemoMode { UserDefaults.standard.set(loaded.id.uuidString, forKey: Self.lastChatKey) }
         alwaysAllow = false
         usageLine = nil
         lastInputTokens = 0
@@ -275,7 +285,9 @@ extension AppModel {
     }
 
     /// `/compact`: the model summarizes the session, and the summary replaces the history it sees.
-    func compactCommand() {
+    /// `quiet` is the automatic kind, after a run that left the context nearly full: it reports the
+    /// numbers and keeps the summary out of the chat.
+    func compactCommand(quiet: Bool = false) {
         guard !session.messages.isEmpty else { return info("nothing to compact yet") }
         guard let profile = activeProfile, let model = activeModel else { return fail("no profile or model selected") }
         let apiKey = secrets.secret(for: profile.secretKey) ?? ""
@@ -283,6 +295,7 @@ extension AppModel {
         let before = ContextBudget.estimate(history)
         isRunning = true
         usageLine = nil
+        if quiet, Prefs.shared.keepAlive { BackgroundKeepAlive.shared.start() }
         info("compacting \(history.count) messages…")
         runTask = Task { [weak self] in
             guard let self else { return }
@@ -301,7 +314,9 @@ extension AppModel {
                 self.lastInputTokens = 0
                 self.contextHintShown = false
                 let after = ContextBudget.estimate(self.session.messages)
-                self.info("compacted ~\(AppModel.compact(before)) → ~\(AppModel.compact(after)) tokens. the model now sees this summary:\n\n\(trimmed)")
+                let numbers = "compacted ~\(AppModel.compact(before)) → ~\(AppModel.compact(after)) tokens"
+                self.info(quiet ? numbers + ". the chat goes on from a summary"
+                                : numbers + ". the model now sees this summary:\n\n\(trimmed)")
             } catch {
                 if error is CancellationError || Task.isCancelled {
                     self.info("^C. nothing changed")
@@ -342,11 +357,13 @@ extension AppModel {
             setup = .baseURL(name: value)
             info("base URL (e.g. https://api.openai.com/v1):")
         case .baseURL(let name):
-            guard let url = URL(string: value), url.scheme?.hasPrefix("http") == true, url.host != nil else {
+            // `https://` is assumed when the address is typed without a scheme.
+            let address = AppModel.normalizedBaseURL(value)
+            guard let url = URL(string: address), url.scheme?.hasPrefix("http") == true, url.host != nil else {
                 return info("that is not an http(s) URL. base URL:")
             }
-            append(.user, value)
-            setup = .apiKey(name: name, baseURL: value)
+            append(.user, address)
+            setup = .apiKey(name: name, baseURL: address)
             info("API key (hidden, stored in the Keychain; empty for none):")
         case .apiKey(let name, let baseURL):
             append(.user, value.isEmpty ? "(none)" : String(repeating: "•", count: min(value.count, 16)))

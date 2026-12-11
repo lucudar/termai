@@ -15,16 +15,20 @@ targets:
       - path: App
         excludes:
           - Info.plist
+      # What the Live Activity shows, shared with the widget extension.
+      - path: Shared
     dependencies:
       - package: TermKit
         product: TermCore
       - package: TermKit
         product: TermSSH
+      # Draws the Live Activity: the Dynamic Island and the Lock Screen.
+      - target: TermAIWidgets
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: TermAI
-        CFBundleShortVersionString: "0.8.0"
+        CFBundleShortVersionString: "0.9.0"
         CFBundleVersion: "5"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -44,6 +48,11 @@ targets:
         # Endpoints are user-configured and may be plain-http servers on a LAN or VPN (e.g. Ollama).
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # A running task shows in the Dynamic Island and on the Lock Screen.
+        NSSupportsLiveActivities: true
+        # Silence plays while a task runs, so iOS does not suspend the agent in the background.
+        UIBackgroundModes:
+          - audio
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.hgfh34bnvcn.termai
@@ -51,4 +60,29 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  # The Live Activity's views. It shares Shared/ with the app and must not depend on TermKit.
+  TermAIWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes:
+          - Info.plist
+      - path: Shared
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: TermAI
+        CFBundleShortVersionString: "0.9.0"
+        CFBundleVersion: "5"
+        CFBundlePackageType: "XPC!"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.hgfh34bnvcn.termai.widgets
+        PRODUCT_NAME: TermAIWidgets
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
