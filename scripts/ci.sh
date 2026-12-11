@@ -87,7 +87,7 @@ build_info() {
         python3 - $bins <<'PY'
 import sys
 data = b"".join(open(path, "rb").read() for path in sys.argv[1:])
-for text in ["Manage connectors (soon)", "Manage connectors", "Ask the agent about the output",
+for text in ["Manage connectors (soon)", "Manage connectors", "Earlier chats show up here.",
              "https://mcp.deepwiki.com/mcp", "notifications/initialized", "UIDocumentPickerViewController",
              "GlassEffectContainer", "glassEffect", "tabBarMinimizeBehavior", "Keep a short plan for work",
              "Thought it through", "Not text, so it was saved for the agent to open"]:
@@ -247,13 +247,15 @@ print(next(d["udid"] for k in keys for d in runtimes[k] if d["name"].startswith(
     sleep 45
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
-    for theme in graphite frost desktop dark crt-green crt-amber light; do shoot "$udid" "$theme" -theme "$theme"; done
+    for theme in paper dusk; do shoot "$udid" "$theme" -theme "$theme"; done
     shoot "$udid" home -demoHome
     shoot "$udid" activity -demoActivity
     shoot "$udid" chats -demoChats
     shoot "$udid" approval -demoApproval
     shoot "$udid" settings -demoSettings -demoSettingsRules
-    shoot "$udid" terminal -demoTerminal
+    shoot "$udid" menu -demoMenu
+    shoot "$udid" menu-dark -demoMenu -theme dusk
+    shoot "$udid" home-dark -demoHome -theme dusk
     shoot "$udid" connectors -demoConnectors
     shoot "$udid" files -demoFiles
     shoot "$udid" changes -demoChanges

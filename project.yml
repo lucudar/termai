@@ -28,7 +28,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: TermAI
-        CFBundleShortVersionString: "0.9.0"
+        CFBundleShortVersionString: "0.10.0"
         CFBundleVersion: "5"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -74,7 +74,7 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: TermAI
-        CFBundleShortVersionString: "0.9.0"
+        CFBundleShortVersionString: "0.10.0"
         CFBundleVersion: "5"
         CFBundlePackageType: "XPC!"
         NSExtension:
