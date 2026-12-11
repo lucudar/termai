@@ -83,6 +83,9 @@ struct Composer: View {
     private var inputRow: some View {
         @Bindable var model = model
         let palette = model.palette
+        // Commands, shell lines and the setup steps are typed as they are; a message gets the keyboard's
+        // usual help with capitals and spelling.
+        let literal = model.setup != nil || model.input.hasPrefix("/") || model.input.hasPrefix("!")
         return HStack(alignment: .bottom, spacing: 4) {
             Group {
                 if model.inputIsSecret {
@@ -92,11 +95,11 @@ struct Composer: View {
                         .lineLimit(1...8)
                 }
             }
-            .font(palette.font)
+            .font(palette.message)
             .foregroundStyle(palette.text)
             .tint(palette.accent)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
+            .textInputAutocapitalization(literal ? .never : .sentences)
+            .autocorrectionDisabled(literal)
             .submitLabel(.send)
             .focused(inputFocused)
             .onSubmit(send)
@@ -142,8 +145,9 @@ private struct ChangesPill: View {
                 Text("+\(additions)").foregroundStyle(palette.success)
                 Text("−\(deletions)").foregroundStyle(palette.error)
             }
-            .font(palette.monoSmall)
-            .padding(.horizontal, 10)
+            .font(palette.small)
+            .monospacedDigit()
+            .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .background(palette.surface, in: Capsule())
             .contentShape(Capsule())
@@ -177,6 +181,8 @@ struct ChipLabel: View {
 
 // MARK: Inside the card
 
+/// What to add to the next message, and how the agent may act. A new topic, the chats, files and
+/// settings are in the bar and the menu.
 private struct PlusMenu: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
@@ -207,11 +213,6 @@ private struct PlusMenu: View {
                 } label: {
                     Label("Slash commands", systemImage: "slash.circle")
                 }
-                Button {
-                    model.openTerminal()
-                } label: {
-                    Label("Open terminal", systemImage: "apple.terminal")
-                }
             }
             Section {
                 Menu("Permissions") {
@@ -229,25 +230,6 @@ private struct PlusMenu: View {
                 } label: {
                     Label(model.connectors.isEmpty ? "Manage connectors" : "Manage connectors (\(model.enabledConnectorCount) on)",
                           systemImage: "puzzlepiece.extension")
-                }
-            }
-            // One chat goes on: a new topic clears what the model remembers of it, the chat stays.
-            Section {
-                Button {
-                    model.newSession()
-                } label: {
-                    Label("New topic", systemImage: "square.and.pencil")
-                }
-                .disabled(model.session.messages.isEmpty || model.isRunning)
-                Button {
-                    model.present(.chats)
-                } label: {
-                    Label("History", systemImage: "clock.arrow.circlepath")
-                }
-                Button {
-                    model.present(.settings)
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
                 }
             }
         } label: {
@@ -310,14 +292,18 @@ private struct ModelMenu: View {
                 Label("Gateways…", systemImage: "network")
             }
         } label: {
-            Text(model.activeModelShortName.replacingOccurrences(of: "claude-", with: ""))
-                .font(palette.monoSmall)
-                .foregroundStyle(palette.faint)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 4)
-                .frame(minWidth: 44, maxWidth: 150, minHeight: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                Text(model.activeModelShortName.replacingOccurrences(of: "claude-", with: ""))
+                    .font(palette.chip)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(palette.dim)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 44, maxWidth: 170, minHeight: 44)
+            .contentShape(Rectangle())
         }
         // A plain label: iOS 26 would otherwise draw its own tinted capsule around every menu.
         .menuStyle(.button)
@@ -338,7 +324,8 @@ private struct ModelMenu: View {
     }
 }
 
-/// The primary button stays Stop for the entire run. The input-row button queues another prompt.
+/// The round button in the accent colour: send, and Stop for the entire run. The input-row button
+/// queues another prompt meanwhile.
 private struct SendButton: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
@@ -351,19 +338,18 @@ private struct SendButton: View {
             if stops { model.cancel() } else { send() }
         } label: {
             ZStack {
-                Circle().fill(stops ? Color.clear : palette.accent)
-                if stops { Circle().stroke(palette.accent, lineWidth: 1.5) }
-                Image(systemName: stops ? "stop" : "arrow.up")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(stops ? palette.accent : palette.onAccent)
+                Circle().fill(palette.accent)
+                Image(systemName: stops ? "stop.fill" : "arrow.up")
+                    .font(.system(size: stops ? 11 : 15, weight: .bold))
+                    .foregroundStyle(palette.onAccent)
             }
-            .frame(width: 30, height: 30)
+            .frame(width: 32, height: 32)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!stops && !ready)
-        .opacity(stops || ready ? 1 : 0.6)
+        .opacity(stops || ready ? 1 : 0.45)
         .accessibilityLabel(stops ? "Stop" : "Send")
 
     }
