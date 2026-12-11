@@ -15,6 +15,8 @@ extension AppModel {
         guard !changesBusy else { return }
         guard let profile = activeProfile else { return fail("no gateway yet. add one in settings, or type /setup") }
         guard let model = activeModel else { return fail("no model selected. pick one in the model menu or use /model <id>") }
+        // One chat grows without end: its older part moves under History before it slows things down.
+        rollOverIfNeeded()
         let attached = attachments
         attachments = []
         var parts = text.isEmpty ? [String]() : [text]
@@ -74,6 +76,9 @@ extension AppModel {
         thinkingItemID = nil
         runContextLimit = profile.contextLimit
         beginBackgroundGrace()
+        // Plan first or build straight away. The gate lets the agent, or the mode chip, switch while the run goes.
+        let gate = Prefs.shared.beginRun()
+        beginRunActivity()
         let apiKey = secrets.secret(for: profile.secretKey) ?? ""
         if profile.baseURL.lowercased().hasPrefix("http://"), !apiKey.isEmpty {
             info("note: \(profile.name) uses plain http, so the API key is sent unencrypted")
@@ -81,10 +86,12 @@ extension AppModel {
         let history = session.messages
         let host = activeHost
         let effort = settings.effort
+        let memory = memoryStore
 
         runTask = Task { [weak self] in
             guard let self else { return }
             var completed = false
+            var outcome = "failed"
             do {
                 var shell: SSHConnection?
                 if let host {
@@ -120,7 +127,9 @@ extension AppModel {
                 }
                 let system = SystemPrompt.build(
                     custom: self.settings.systemPrompt, hostLabel: shell == nil ? nil : host?.address,
-                    projectDirectory: projectDirectory, projectNotes: notes)
+                    projectDirectory: projectDirectory, projectNotes: notes,
+                    planMode: gate.isPlanning, autoBuild: gate.autoBuild, memory: memory.load(),
+                    capabilities: ExtraTools.promptLines + DeviceTools.promptLines)
                 var request = profile.chatRequest(
                     apiKey: apiKey, model: model,
                     messages: [ChatMessage(role: .system, content: system)] + history,
@@ -132,37 +141,52 @@ extension AppModel {
                 let builtIn = TrackingTools(base: box, sessionID: self.session.id, environment: changeEnvironment,
                     turn: { [weak self] in await self?.changeTurnID ?? UUID() },
                     record: { [weak self] change in await self?.recordChange(change) })
+                // Web search, HTTP requests and long-term notes everywhere; moving and deleting files only in the
+                // on-device workspace, since on a host the shell does that.
+                let extra = ExtraTools(base: builtIn, workspace: projectDirectory == nil ? self.workspace : nil, memory: memory)
+                let device = DeviceTools(base: extra)
                 // Tools of the enabled connectors come after the built-in ones, as mcp_<connector>_<tool>.
                 let remote = await self.remoteTools()
                 try Task.checkCancellation()
-                let tools: ToolRunning = remote.isEmpty ? builtIn : ToolSet(base: builtIn, remote: remote)
-                let agent = Agent(client: OpenAIClient(), tools: tools, contextTokens: profile.contextLimit)
+                let everything: ToolRunning = remote.isEmpty ? device : ToolSet(base: device, remote: remote)
+                // While the gate says planning, only what reads is offered, plus exit_plan_mode.
+                let tools = PlanModeTools(base: everything, gate: gate, didExit: { [weak self] plan in
+                    await self?.didExitPlanMode(plan)
+                })
+                let agent = Agent(client: OpenAIClient(), tools: tools, maxSteps: 200, contextTokens: profile.contextLimit)
                 let project = projectDirectory
                 try await agent.run(
                     request: request,
                     approve: { [weak self] call, summary in
-                        await self?.requestApproval(
-                            summary, detail: ToolBox.preview(call) ?? ToolSet.argumentsPreview(call), call: call,
-                            rule: ApprovalRule.suggested(for: call, projectDirectory: project), environment: environment) ?? .deny
+                        guard let self else { return .deny }
+                        if call.name == PlanMode.exitToolName { return await self.requestPlanApproval(call) }
+                        // Requests, deletions and opening links are asked about every time.
+                        let everyTime = ExtraTools.askEveryTime.contains(call.name) || call.name == "open_url"
+                        let rule: ApprovalRule? = everyTime ? nil : ApprovalRule.suggested(for: call, projectDirectory: project)
+                        let detail = ToolBox.preview(call) ?? ToolSet.argumentsPreview(call) ?? ExtraTools.preview(call)
+                        return await self.requestApproval(summary, detail: detail, call: call, rule: rule, environment: environment)
                     },
                     emit: { [weak self] event in await self?.handle(event) },
                     inbox: { [weak self] in await self?.takeQueued() ?? [] })
                 completed = true
+                outcome = "done"
                 self.postTaskNotification("Task finished")
             } catch {
                 if error is CancellationError || Task.isCancelled {
                     self.info("^C")
+                    outcome = "stopped"
                 } else {
                     self.fail(error.localizedDescription)
                     self.postTaskNotification("Task failed — open the chat for details")
                     if AppModel.isContextOverflow(error.localizedDescription) {
-                        self.info("the conversation no longer fits this model. /compact summarizes it, /new starts fresh")
+                        self.info("the conversation no longer fits this model. /compact summarizes it, /new starts a fresh topic")
                     } else if let effort, AppModel.mentionsEffort(error.localizedDescription) {
                         self.info("this model or gateway did not take effort \(effort.title). pick Auto in the model menu, or /effort auto")
                     }
                 }
             }
-            self.finishRun(resumeQueue: completed)
+            self.endRunActivity(outcome)
+            self.finishRun(resumeQueue: completed, compactIfFull: completed)
         }
     }
 
@@ -197,8 +221,9 @@ extension AppModel {
     }
 
     /// Ends the run. Messages still queued start the next one, unless the run was stopped or failed:
-    /// then they stay in the history and go with the next prompt.
-    func finishRun(resumeQueue: Bool = true) {
+    /// then they stay in the history and go with the next prompt. After an agent run that finished,
+    /// `compactIfFull` lets a nearly full context be compacted without being asked.
+    func finishRun(resumeQueue: Bool = true, compactIfFull: Bool = false) {
         for index in session.transcript.indices where session.transcript[index].status == .running {
             session.transcript[index].status = .failed
         }
@@ -207,6 +232,8 @@ extension AppModel {
         assistantItemID = nil
         thinkingItemID = nil
         toolItems = [:]
+        Prefs.shared.endRun()
+        BackgroundKeepAlive.shared.stop()
         let queued = takeQueued()
         session.messages += inflightMessages
         inflightMessages = []
@@ -214,12 +241,18 @@ extension AppModel {
         saveSessionNow()
         refreshRecents()
         let used = Self.percent(lastInputTokens, of: runContextLimit)
-        if used >= 85, !contextHintShown {
-            contextHintShown = true
-            info("context \(used)% full. /compact summarizes the session so the model keeps room to work")
-        }
         endBackgroundGrace()
-        guard !queued.isEmpty else { return }
+        guard !queued.isEmpty else {
+            if compactIfFull, used >= 75, Prefs.shared.autoCompact, !session.messages.isEmpty {
+                // One chat for everything: make room without being asked, so the chat can go on.
+                info("context \(used)% full. compacting so the chat can go on")
+                compactCommand(quiet: true)
+            } else if used >= 85, !contextHintShown {
+                contextHintShown = true
+                info("context \(used)% full. /compact summarizes the session so the model keeps room to work")
+            }
+            return
+        }
         guard resumeQueue, let profile = activeProfile, let model = activeModel else {
             info(queued.count == 1 ? "kept your queued message. it goes with the next one"
                                    : "kept your \(queued.count) queued messages. they go with the next one")
@@ -251,20 +284,34 @@ extension AppModel {
             }
         case .toolStarted(let call, let summary):
             thinkingItemID = nil
-            toolItems[call.id] = append(.tool, "", title: summary, status: .running)
+            // The plan the agent leaves plan mode with shows as the plan at once, also while it waits to be confirmed.
+            var text = ""
+            if call.name == PlanMode.exitToolName, let steps = Plan.steps(fromArguments: call.arguments) {
+                text = Plan.render(steps)
+            }
+            toolItems[call.id] = append(.tool, text, title: summary, status: .running)
+            noteRunStep(summary)
         case .toolOutput(let id, let chunk):
             appendOutput(toolItems[id], chunk)
         case .toolFinished(let id, let result, let denied):
             mutateItem(toolItems[id]) { item in
                 item.status = denied ? .denied : (result.isError ? .failed : .ok)
                 if denied {
-                    item.text = result.text.hasPrefix("Skipped") ? "skipped" : "declined"
+                    // A plan that was sent back keeps its steps on screen.
+                    if !item.isPlan || item.text.isEmpty {
+                        item.text = result.text.hasPrefix("Skipped") ? "skipped" : "declined"
+                    }
                 } else if item.text.isEmpty {
                     item.text = String(result.text.prefix(2_000))
                 } else if result.isError, let last = result.text.split(separator: "\n").last {
                     if !item.text.hasSuffix("\n") { item.text += "\n" }
                     item.text += last
                 }
+            }
+            // The Dynamic Island follows the plan.
+            if let itemID = toolItems[id], let item = session.transcript.last(where: { $0.id == itemID }),
+               item.isPlan, item.status == .ok {
+                noteRunPlan(Plan.parse(item.text))
             }
             scheduleSessionSave()
         case .usage(let input, let output):
@@ -301,14 +348,19 @@ extension AppModel {
     // MARK: Approval
 
     /// Asks before a tool call, unless permissions are bypassed or an "Always" answer in this chat covers it.
+    /// `force` asks whatever the permissions: the plan is confirmed that way.
     func requestApproval(_ summary: String, detail: String? = nil, call: ToolCall? = nil,
-                         rule: ApprovalRule? = nil, environment: ApprovalEnvironment? = nil) async -> ApprovalDecision {
-        if settings.approvalMode == .auto || alwaysAllow { return .allow }
-        if let call, let environment, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call, in: environment) }) { return .allow }
+                         rule: ApprovalRule? = nil, environment: ApprovalEnvironment? = nil,
+                         force: Bool = false) async -> ApprovalDecision {
+        if !force {
+            if settings.approvalMode == .auto || alwaysAllow { return .allow }
+            if let call, let environment, (approvalRules[session.id] ?? []).contains(where: { $0.matches(call, in: environment) }) { return .allow }
+        }
         if Task.isCancelled { return .deny }
         pendingApprovalEnvironment = environment ?? currentApprovalEnvironment
         pendingApproval = PendingApproval(summary: summary, detail: detail, rule: rule, call: call)
         scrollTick += 1
+        runActivityPhase("approval")
         postTaskNotification("Needs your approval")
         return await withCheckedContinuation { approvalContinuation = $0 }
     }
@@ -316,6 +368,7 @@ extension AppModel {
     func resolveApproval(_ decision: ApprovalDecision) {
         pendingApproval = nil
         pendingApprovalEnvironment = nil
+        runActivityPhase(Prefs.shared.phase == .planning ? "planning" : "working")
         approvalContinuation?.resume(returning: decision)
         approvalContinuation = nil
     }
@@ -325,7 +378,7 @@ extension AppModel {
         if let rule = pendingApproval?.alwaysRule, let environment = pendingApprovalEnvironment {
             let scoped = ScopedApprovalRule(rule: rule, environment: environment)
             approvalRules[session.id, default: []].append(scoped)
-            info("allowing \(scoped.description) for the rest of this chat")
+            info("allowing \(scoped.description) for the rest of this topic")
         } else {
             info("Always isn't offered for sudo, chained or other broad commands; allowing this call once")
         }

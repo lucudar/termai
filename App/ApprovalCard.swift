@@ -11,9 +11,12 @@ struct ApprovalBar: View {
 
     private var call: ToolCall? { approval.call }
     private var isFile: Bool { call?.name == "edit_file" || call?.name == "write_file" }
+    /// The agent finished planning and asks to start building.
+    private var isPlan: Bool { call?.name == PlanMode.exitToolName }
     private var command: String { call?.string("command") ?? approval.summary }
     private var commands: [String] { command.components(separatedBy: "\n") }
     private var question: String {
+        if isPlan { return "Start building?" }
         if isFile {
             let path = call?.string("path") ?? "file"
             return (call?.name == "edit_file" ? "Edit " : "Write ") + (path as NSString).lastPathComponent + "?"
@@ -42,6 +45,14 @@ struct ApprovalBar: View {
         }
         if call.name == "write_file" { return TextLines.addedPreview(call.string("content") ?? "", maxLines: Int.max) }
         return call.name == "ssh_exec" ? nil : approval.detail
+    }
+    private var denyTitle: String {
+        if isPlan { return "Keep planning" }
+        return palette.monospaced ? "[n] Deny" : "Deny"
+    }
+    private var allowTitle: String {
+        if isPlan { return "Build" }
+        return palette.monospaced ? "[y] Allow" : "Allow"
     }
 
     var body: some View {
@@ -109,18 +120,18 @@ struct ApprovalBar: View {
     private var actions: some View {
         HStack(spacing: 10) {
             Button { model.resolveApproval(.deny) } label: {
-                Text(palette.monospaced ? "[n] Deny" : "Deny")
+                Text(denyTitle)
                     .font(palette.bold).foregroundStyle(palette.text)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(palette.surface, in: Capsule())
             }
             Button { model.resolveApproval(.allow) } label: {
-                Text(palette.monospaced ? "[y] Allow" : "Allow")
+                Text(allowTitle)
                     .font(palette.bold).foregroundStyle(palette.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(palette.accent, in: Capsule())
             }
-            .accessibilityLabel("Allow once")
+            .accessibilityLabel(isPlan ? "Build" : "Allow once")
             if let rule = offeredRule {
                 Button { model.allowAlways() } label: {
                     Text(palette.monospaced ? "[a] Always" : "Always")

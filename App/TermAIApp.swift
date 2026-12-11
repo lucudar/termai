@@ -11,9 +11,13 @@ struct TermAIApp: App {
 
     init() {
         let model = AppModel()
+        // One chat: the app opens where it was left, not on a new chat.
+        model.restoreChat()
         _model = State(initialValue: model)
         // Attach before launch callbacks: a background notification action may never show a window.
         ApprovalNotificationDelegate.shared.attach(model)
+        // A Live Activity cannot outlive the run it showed.
+        RunActivityController.shared.endStale()
     }
 
     var body: some Scene {
@@ -23,7 +27,11 @@ struct TermAIApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase != .active { model.saveSessionNow() }
                     if phase == .background { model.commitPendingChatDeletions() }
-                    if phase == .active { model.connectionRevision += 1 }
+                    if phase == .active {
+                        model.connectionRevision += 1
+                        // A call or another app may have stopped the silent audio that keeps a run going.
+                        if model.isRunning, Prefs.shared.keepAlive { BackgroundKeepAlive.shared.start() }
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
                     model.contentSizeCategory = UIApplication.shared.preferredContentSizeCategory
