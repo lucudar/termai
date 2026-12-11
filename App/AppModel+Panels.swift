@@ -114,13 +114,13 @@ extension AppModel {
     }
 
     func newSession() {
-        guard !isRunning else { return info("busy. ^C stops the current run") }
+        guard !isRunning else { return info("busy. stop the current run first") }
         startNewSession()
     }
 
     func openSession(_ id: UUID) {
         defer { showStorageWarnings() }
-        guard !isRunning else { return info("busy. ^C stops the current run") }
+        guard !isRunning else { return info("busy. stop the current run first") }
         guard pendingDeletedChats[id] == nil, id != session.id else { return }
         guard let loaded = storage.loadSession(id: id) else {
             refreshRecents()
@@ -132,7 +132,7 @@ extension AppModel {
     func deleteSession(_ id: UUID) {
         guard !changesBusy, pendingDeletedChats[id] == nil else { return }
         if id == session.id {
-            guard !isRunning else { return info("busy. ^C stops the current run") }
+            guard !isRunning else { return info("busy. stop the current run first") }
             saveSessionNow()
             pendingDeletedChats[id] = SessionSummary(id: id, title: session.title, updatedAt: session.updatedAt)
             session = Session()
@@ -176,7 +176,7 @@ extension AppModel {
 
     /// The context chip's "Compact the session": the same as typing /compact.
     func compactSession() {
-        guard !isRunning else { return info("busy. ^C stops the current run") }
+        guard !isRunning else { return info("busy. stop the current run first") }
         append(.user, "/compact")
         runCommand("compact", "")
     }
@@ -194,7 +194,7 @@ extension AppModel {
     func openFolder(_ path: String) {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard !isRunning else { return info("busy. ^C stops the current run") }
+        guard !isRunning else { return info("busy. stop the current run first") }
         cdCommand(trimmed)
     }
 
@@ -326,8 +326,9 @@ extension AppModel {
                            recentDirectories: ["/home/deploy/app", "/srv/api"])
         profiles = [profile]
         hosts = [host]
+        // `-theme paper` or `-theme dusk` pins the look of a screenshot; without it the simulator's own is used.
         settings = AppSettings(activeProfileID: profile.id, activeModel: profile.defaultModel, activeHostID: host.id,
-                               themeID: UserDefaults.standard.string(forKey: "theme") ?? Theme.graphite.id, effort: .high)
+                               themeID: UserDefaults.standard.string(forKey: "theme") ?? Self.autoAppearance, effort: .high)
         let now = Date()
         recentSessions = [
             SessionSummary(id: UUID(), title: "the api on web1 returns 500, fix it", updatedAt: now),
@@ -363,7 +364,7 @@ extension AppModel {
         } else {
             append(.tool, diff, title: title, status: .ok)
             append(.tool, "{\"ok\": true}", title: "ssh web1:app $ sudo systemctl restart app && curl -s localhost:8000/health", status: .ok)
-            append(.assistant, "Fixed. /health answers ok again.")
+            append(.assistant, "## Fixed\n\n`/health` answers **ok** again. What I did:\n\n1. Read the service log: `KeyError: 'DATABASE_URL'`.\n2. Found that `config.py` reads `DATABASE_URL`, but `.env` sets `DB_URL`.\n3. Made `config.py` accept both, and restarted the service.\n\n| Check | Result |\n|---|---|\n| `systemctl restart app` | ok |\n| `curl /health` | `{\"ok\": true}` |")
             usageLine = "8.2k in · 410 out · ctx 4% · 16s"
         }
     }
