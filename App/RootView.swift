@@ -1,32 +1,56 @@
 import SwiftUI
 import TermCore
 
-/// Chat, Files and Terminal as tabs, and every sheet in one place.
+/// One screen, the chat. The menu slides in over it from the left, and every sheet is presented from here.
 struct RootView: View {
     @Environment(AppModel.self) var model
+    @Environment(\.colorScheme) var colorScheme
+
+    static let menuWidth: CGFloat = 308
 
     var body: some View {
         @Bindable var model = model
         let palette = model.palette
 
-        TabView(selection: $model.tab) {
+        ZStack(alignment: .leading) {
             ChatScreen()
-                .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
-                .tag(AppTab.chat)
-            FilesScreen()
-                .tabItem { Label("Files", systemImage: "folder") }
-                .tag(AppTab.files)
-            TerminalScreen()
-                .tabItem { Label("Terminal", systemImage: "apple.terminal") }
-                .tag(AppTab.terminal)
+                .disabled(model.changesBusy)
+            // A strip along the left edge: dragging it to the right opens the menu.
+            Color.clear
+                .frame(width: 14)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+                    if value.translation.width > 36 { model.openMenu() }
+                })
+                .accessibilityHidden(true)
+            if model.menuOpen {
+                Color.black.opacity(palette.theme.isDark ? 0.5 : 0.25)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.closeMenu() }
+                    .transition(.opacity)
+                    .accessibilityLabel("Close menu")
+                    .accessibilityAddTraits(.isButton)
+            }
+            DrawerView()
+                .frame(width: Self.menuWidth)
+                .offset(x: model.menuOpen ? 0 : -(Self.menuWidth + 60))
+                .gesture(DragGesture(minimumDistance: 16).onEnded { value in
+                    if value.translation.width < -36 { model.closeMenu() }
+                })
+                .allowsHitTesting(model.menuOpen)
+                .accessibilityHidden(!model.menuOpen)
         }
         .safeAreaInset(edge: .bottom) { ChatDeletionBanner() }
-        .disabled(model.changesBusy)
-        .minimizingTabBar()
-        // Dragging any list or transcript puts the keyboard away, so the tab bar is never stuck under it.
+        // Dragging the transcript or any list puts the keyboard away.
         .scrollDismissesKeyboard(.interactively)
         .tint(palette.accent)
-        .preferredColorScheme(model.theme.isDark ? .dark : .light)
+        .onAppear { model.applyAppearance() }
+        // The automatic appearance follows iOS: the windows are left alone, and this reads what they are in.
+        .onChange(of: colorScheme, initial: true) { _, scheme in
+            model.systemDark = scheme == .dark
+        }
         .sheet(item: $model.sheet) { sheet in
             Group {
                 switch sheet {
@@ -46,12 +70,13 @@ struct RootView: View {
                     ChangesScreen()
                 case .settings:
                     SettingsView()
+                case .files:
+                    FilesScreen()
                 }
             }
             .environment(model)
             .scrollDismissesKeyboard(.interactively)
             .tint(palette.accent)
-            .preferredColorScheme(model.theme.isDark ? .dark : .light)
         }
     }
 }

@@ -3,8 +3,8 @@ import SwiftUI
 import TermCore
 import UIKit
 
-/// The Chat tab: a new chat or the transcript, the composer floating over it, the chat and its place in
-/// the header (a menu to switch environment and folder), and history on the right.
+/// The chat: a new chat or the transcript, with the composer floating over it. The bar holds the menu
+/// button, the chat with where it runs (a menu to switch environment and folder), and a new topic.
 struct ChatScreen: View {
     @Environment(AppModel.self) var model
     @FocusState var inputFocused: Bool
@@ -14,6 +14,7 @@ struct ChatScreen: View {
         @Bindable var model = model
         let palette = model.palette
         let title = model.showsHome ? "" : model.session.title
+        let canStartTopic = !model.session.messages.isEmpty && !model.isRunning
 
         NavigationStack {
             Group {
@@ -31,7 +32,17 @@ struct ChatScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // On a new chat the big prompt is the place switcher, so the header keeps only history.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        inputFocused = false
+                        model.openMenu()
+                    } label: {
+                        Image(systemName: "line.3.horizontal")
+                            .foregroundStyle(palette.text)
+                    }
+                    .accessibilityLabel("Menu")
+                }
+                // On a new chat the place sits under the greeting, so the bar keeps only its buttons.
                 if !model.showsHome {
                     ToolbarItem(placement: .principal) {
                         PlaceHeader(title: title, palette: palette)
@@ -39,12 +50,13 @@ struct ChatScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        inputFocused = false
-                        model.showChats()
+                        model.newSession()
                     } label: {
-                        Image(systemName: "clock.arrow.circlepath")
+                        Image(systemName: "square.and.pencil")
+                            .foregroundStyle(canStartTopic ? palette.text : palette.faint)
                     }
-                    .accessibilityLabel("Chats")
+                    .disabled(!canStartTopic)
+                    .accessibilityLabel("New topic")
                 }
             }
         }
@@ -87,19 +99,17 @@ private struct PlaceHeader: View {
                     }
                     .frame(width: 6, height: 6)
                     .accessibilityLabel(model.placeAvailable ? "Connected or available" : "Offline or unknown")
-                    Text(model.promptHost + " · " + model.promptFolder)
+                    Text(model.placeName)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if title.isEmpty {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                    }
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
                 }
-                .font(palette.monoSmall)
+                .font(palette.small)
                 .foregroundStyle(palette.faint)
             }
             .frame(minHeight: 44)
-            .frame(maxWidth: 230, alignment: title.isEmpty ? .leading : .center)
+            .frame(maxWidth: 220)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -120,14 +130,15 @@ private struct TranscriptView: View {
         let palette = model.palette
         let visible = model.session.transcript.filter { !model.queuedTranscriptIDs.contains($0.id) }
         let rows = TranscriptLayout.rows(visible, running: model.isRunning)
+        let latestAnswer = visible.last(where: { $0.kind == .assistant })?.id
         GeometryReader { geometry in
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(rows) { row in
                             switch row {
                             case .item(let item):
-                                ItemView(item: item, palette: palette)
+                                ItemView(item: item, palette: palette, actions: true, latest: item.id == latestAnswer)
                             case .activity(let group):
                                 ActivityView(group: group, palette: palette,
                                              expanded: model.expandAllActivity || expanded.contains(group.id) || (group.live && model.pendingApproval == nil && !collapsedLive.contains(group.id))) {
@@ -145,11 +156,10 @@ private struct TranscriptView: View {
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    // A short transcript starts at the top, like a fresh terminal, rather than hugging the input.
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    // A short chat starts at the top rather than hugging the input.
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .topLeading)
-                    .shadow(color: model.theme.glow ? palette.text.opacity(0.55) : .clear, radius: 3)
                 }
                 // Stay pinned to the newest output while it streams, unless the user scrolls up.
                 .defaultScrollAnchor(.bottom)
@@ -254,8 +264,8 @@ extension TranscriptItem {
     var isPlan: Bool { kind == .tool && title == Plan.toolName }
 }
 
-/// A turn's work under one line: a spinner and what it is doing while it runs, a summary once done.
-/// Tap it to unfold the tool timeline; a streaming plan stays just above the composer.
+/// A turn's work under one quiet line: the mark turning and the time while it runs, a summary once done.
+/// Tap it to unfold the steps; a streaming plan stays just above the composer.
 private struct ActivityView: View {
     @Environment(AppModel.self) private var model
     let group: ActivityGroup
@@ -269,7 +279,7 @@ private struct ActivityView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(expanded ? "Hide the steps" : "Show the steps")
             if expanded {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(group.actions) { item in
                         TimelineToolRow(item: item, palette: palette)
                     }
@@ -286,16 +296,24 @@ private struct ActivityView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var working: Bool { group.live && model.pendingApproval == nil }
+
+    private var summary: String {
+        if working { return "Working" }
+        let count = group.actions.count
+        if count == 0 { return "Thought it through" }
+        return count == 1 ? "1 step" : "\(count) steps"
+    }
+
     private var header: some View {
-        HStack(spacing: 7) {
-            if group.live && model.pendingApproval == nil {
-                ProgressView().controlSize(.mini).tint(palette.accent)
+        HStack(spacing: 8) {
+            if working {
+                Spark(color: palette.accent, size: 14, active: true)
             } else {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(group.failures > 0 ? palette.error : palette.success)
+                Image(systemName: group.failures > 0 ? "exclamationmark.circle" : "checkmark.circle")
+                    .foregroundStyle(group.failures > 0 ? palette.error : palette.faint)
             }
-            Text(group.live && model.pendingApproval == nil ? "Working" : "\(group.actions.count) actions")
-                .foregroundStyle(palette.dim)
+            Text(summary).foregroundStyle(palette.dim)
             if group.live {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(elapsed(at: context.date)).foregroundStyle(palette.faint).monospacedDigit()
@@ -303,6 +321,10 @@ private struct ActivityView: View {
             } else if let duration = completedDuration {
                 Text("· " + duration).foregroundStyle(palette.faint).monospacedDigit()
             }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(palette.faint)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
             Spacer(minLength: 0)
         }
         .font(palette.small)
@@ -326,7 +348,7 @@ private struct ActivityView: View {
     }
 }
 
-/// A single flat action row; full output or the file diff opens in place on tap.
+/// A single flat step; its full output or the file diff opens in place on tap.
 private struct TimelineToolRow: View {
     let item: TranscriptItem
     let palette: Palette
@@ -352,7 +374,7 @@ private struct TimelineToolRow: View {
     }
     private var color: Color {
         switch item.status {
-        case .ok: return palette.success
+        case .ok: return palette.faint
         case .running: return palette.accent
         case .failed: return palette.error
         case .denied, nil: return palette.dim
@@ -361,11 +383,11 @@ private struct TimelineToolRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            statusIcon.padding(.top, 12)
+            statusIcon.padding(.top, 13)
             VStack(alignment: .leading, spacing: 4) {
                 Button { showOutput.toggle() } label: { summaryLabel }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Shows tool output")
+                    .accessibilityHint("Shows the step's output")
                 if showOutput { ToolBlock(item: item, palette: palette) }
             }
         }
@@ -375,7 +397,12 @@ private struct TimelineToolRow: View {
     private var summaryLabel: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
-                Text(summary).foregroundStyle(palette.text).lineLimit(1).truncationMode(.middle)
+                // A command keeps its monospaced face; what the other tools did reads as a plain line.
+                Text(summary)
+                    .font(summary.hasPrefix("$ ") ? palette.monoSmall : palette.small)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 if isDiff {
                     Text("+\(additions)").foregroundStyle(palette.success)
                     Text("−\(deletions)").foregroundStyle(palette.error)
@@ -386,7 +413,7 @@ private struct TimelineToolRow: View {
             }
         }
         .font(palette.monoSmall)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -463,59 +490,48 @@ struct PlanCard: View {
     }
 }
 
-/// While a run starts, before anything arrives that could be folded.
+/// While a run starts, before anything arrives that could be folded: the mark, turning.
 private struct WorkingLine: View {
     let palette: Palette
 
     var body: some View {
-        if palette.monospaced {
-            Text("▍").font(palette.font).foregroundStyle(palette.accent)
-        } else {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small).tint(palette.dim)
-                Text("Working…").font(palette.small).foregroundStyle(palette.dim)
-            }
+        HStack(spacing: 8) {
+            Spark(color: palette.accent, size: 16, active: true)
+            Text("Thinking…").font(palette.small).foregroundStyle(palette.dim)
         }
+        .frame(minHeight: 28)
     }
 }
 
+/// One row of the chat. The user's words sit in a bubble on the right; the answer is set across the
+/// width in the reading face, with no bubble.
 private struct ItemView: View {
+    @Environment(AppModel.self) private var model
     let item: TranscriptItem
     let palette: Palette
+    /// Copy and retry under an answer that stands on its own, not under notes inside a folded turn.
+    var actions = false
+    /// The newest answer: the one that can be asked for again.
+    var latest = false
 
     var body: some View {
         switch item.kind {
         case .user:
-            if palette.monospaced {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("❯").foregroundStyle(palette.accent)
-                    Text(item.text).foregroundStyle(palette.text).textSelection(.enabled)
-                }
-                .font(palette.bold)
-            } else {
-                // The prompt in a neutral bubble on the right; the accent stays for actions.
-                Text(item.text)
-                    .font(palette.font)
-                    .foregroundStyle(palette.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.leading, 36)
-            }
+            Text(item.text)
+                .font(palette.message)
+                .foregroundStyle(palette.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(palette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.leading, 44)
         case .assistant:
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(Markdown.segments(item.text).enumerated()), id: \.offset) { _, segment in
-                    if segment.isCode {
-                        CodeBlock(code: segment.text, palette: palette)
-                    } else {
-                        Text(InlineMarkdown.attributed(segment.text))
-                            .font(palette.font)
-                            .foregroundStyle(palette.text)
-                            .tint(palette.accent)
-                            .textSelection(.enabled)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                MarkdownText(text: item.text, palette: palette)
+                // Not while it is still being written.
+                if actions, !item.text.isEmpty, !(latest && model.isRunning) {
+                    AnswerActions(text: item.text, retry: latest && !model.session.messages.isEmpty, palette: palette)
                 }
             }
         case .tool:
@@ -527,39 +543,82 @@ private struct ItemView: View {
         case .thinking:
             ThinkingBlock(item: item, palette: palette)
         case .info:
-            Text(item.text).font(palette.monospaced ? palette.font : palette.small)
-                .foregroundStyle(palette.dim).textSelection(.enabled)
+            if item.text == AppModel.topicMark {
+                TopicDivider(palette: palette)
+            } else {
+                // What a command printed is laid out in columns, so it keeps the monospaced face.
+                Text(item.text)
+                    .font(item.text.contains("\n") ? palette.monoSmall : palette.small)
+                    .foregroundStyle(palette.dim)
+                    .textSelection(.enabled)
+            }
         case .error:
-            Text(item.text).font(palette.monospaced ? palette.font : palette.small)
-                .foregroundStyle(palette.error).textSelection(.enabled)
+            Text(item.text).font(palette.small).foregroundStyle(palette.error).textSelection(.enabled)
         }
     }
 }
 
-private struct CodeBlock: View {
-    let code: String
+/// Where a new topic starts: the chat goes on, the model's context is fresh from here.
+private struct TopicDivider: View {
     let palette: Palette
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Text(code).font(palette.mono).foregroundStyle(palette.text).textSelection(.enabled)
-                .padding(.vertical, 8)
-                .padding(.leading, 10)
-                .padding(.trailing, 44)
+        HStack(spacing: 10) {
+            line
+            Text("New topic").font(palette.small).foregroundStyle(palette.faint).fixedSize()
+            line
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.code, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(alignment: .topTrailing) {
-            Button {
-                UIPasteboard.general.string = code
-            } label: {
-                Image(systemName: "doc.on.doc").font(.system(size: 12)).foregroundStyle(palette.dim).padding(8)
-            }
-            .accessibilityLabel("Copy code")
-        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var line: some View {
+        Rectangle().fill(palette.faint.opacity(0.3)).frame(height: 1)
     }
 }
 
+/// Under an answer: copy it, and for the newest one, ask again.
+private struct AnswerActions: View {
+    @Environment(AppModel.self) private var model
+    let text: String
+    let retry: Bool
+    let palette: Palette
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                UIPasteboard.general.string = text
+                copied = true
+                Task {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    copied = false
+                }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Copy the answer")
+            if retry {
+                Button {
+                    model.runCommand("retry", "")
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Try again")
+            }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(palette.faint)
+        .buttonStyle(.plain)
+        .padding(.leading, -10)
+    }
+}
+
+/// A step's title and what it printed, in a box. Edits and writes show their change as a coloured diff.
 private struct ToolBlock: View {
     let item: TranscriptItem
     let palette: Palette
@@ -574,14 +633,13 @@ private struct ToolBlock: View {
         }
     }
 
-    /// Edits and writes show their change as a coloured diff.
     private var showsDiff: Bool {
         let title = item.title ?? ""
         return (title.hasPrefix("edit ") || title.hasPrefix("write ")) && (item.status == .ok || item.status == .running)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(glyph.0).foregroundStyle(glyph.1)
                 Text(item.title ?? "tool").foregroundStyle(palette.text.opacity(0.85)).textSelection(.enabled)
@@ -596,6 +654,8 @@ private struct ToolBlock: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(palette.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -653,24 +713,4 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-/// Inline Markdown for answers: bold, italics, code and links; headings become bold lines, list
-/// markers become bullets. Code blocks are split off before this by `Markdown.segments`.
-enum InlineMarkdown {
-    static func attributed(_ text: String) -> AttributedString {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
-            var line = String(line)
-            if let range = line.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
-                let heading = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-                line = heading.isEmpty ? "" : "**" + heading + "**"
-            } else if line.range(of: #"^\s*[-*+]\s+"#, options: .regularExpression) != nil {
-                line = line.replacingOccurrences(of: #"^(\s*)[-*+]\s+"#, with: "$1• ", options: .regularExpression)
-            }
-            return line
-        }
-        let source = lines.joined(separator: "\n")
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: source, options: options)) ?? AttributedString(text)
-    }
 }
