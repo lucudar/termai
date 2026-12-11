@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- **One chat**: the app opens the chat you were last in instead of an empty one, and it goes on for good. **New topic** (the + menu, or `/new`) clears what the model remembers and leaves a mark in the chat; standing Always answers end with the topic. A context that is 75% full after a task is compacted by itself. Past 400 rows the older part of the chat moves under History, the clock button.
+- **Composer**: two rows in one card. The text has the full width; under it sit +, the Plan/Build chip, the model, permissions with the context ring, and send. The + menu also opens New topic, History and Settings.
+- **Plan mode**: with *Plan first* (the chip, Settings or `/plan`) the agent may only read, search and run read-only commands until it has a plan. Then it switches to building by itself, or, with that switch off, shows the plan and asks: Build or Keep planning. `/build` goes back to building straight away. The chip switches a running task too.
+- **Gateways**: the address field starts empty; `https://` is put in front only when no scheme is typed (also in `/setup`). **Test models** sends one short request to every model of the gateway, four at a time, and lists which answered and how fast (total and first token), fastest first, with the error for the ones that failed. Tap one that answered to make it the default.
+- **Dynamic Island and Lock Screen**: a running task is a Live Activity with the step the agent is on, the plan's progress and the time; it says so when an approval is waiting and ends with done, failed or stopped. *Keep working in the background* plays silence while a task runs so iOS does not suspend it. Both are switches in Settings.
+- **More the agent can do**: `web_search` (DuckDuckGo, no key), `http_request` (any method, headers and a body, for APIs and webhooks), `remember` / `forget` (lasting notes it sees in every topic; `/memory`, and Memory in Settings to edit them), `delete_file` and `move_file` in the on-device workspace, `copy_to_clipboard` and `open_url`. One message can take up to 200 tool rounds. `http_request`, `open_url`, deleting and moving are asked about every time.
+- Settings and chats from earlier versions load unchanged; the new switches are kept apart from the settings file.
+
 ## 0.8.0
 
 - **Minimal design**: three tabs (Chat, Files, Terminal); Settings opens from the gear in Chats. One header button, a plain new-chat home, flat timeline and one-line plan keep attention on the task. A changes pill opens review above the composer.
