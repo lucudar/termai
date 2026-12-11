@@ -65,14 +65,17 @@ public struct Agent: Sendable {
         inbox: @escaping @Sendable () async -> [ChatMessage] = { [] }
     ) async throws {
         var request = request
-        request.tools = tools.specs
         // The plan works whatever the tool box: the agent answers update_plan itself, without approval.
-        let plansHere = !request.tools.contains { $0.name == Plan.toolName }
-        if plansHere { request.tools.append(Plan.spec) }
+        var plansHere = false
 
         var step = 0
         while step < maxSteps {
             step += 1
+            // Read the tools again every step: a tool box may offer more or less as the run goes
+            // (plan mode opens the writing tools once the plan is done).
+            request.tools = tools.specs
+            plansHere = !request.tools.contains { $0.name == Plan.toolName }
+            if plansHere { request.tools.append(Plan.spec) }
             var text = ""
             var calls: [Int: ToolCall] = [:]
             var reasoning: [ReasoningBlock] = []
