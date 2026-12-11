@@ -17,7 +17,7 @@ struct RootView: View {
                 .disabled(model.changesBusy)
             // A strip along the left edge: dragging it to the right opens the menu.
             Color.clear
-                .frame(width: 14)
+                .frame(width: 20)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 12).onEnded { value in

@@ -11,6 +11,8 @@ struct TermAIApp: App {
 
     init() {
         let model = AppModel()
+        // The automatic appearance is right from the first frame: light or dark, as iOS is.
+        model.systemDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
         // One chat: the app opens where it was left, not on a new chat.
         model.restoreChat()
         _model = State(initialValue: model)

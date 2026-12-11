@@ -131,6 +131,8 @@ private struct TranscriptView: View {
         let visible = model.session.transcript.filter { !model.queuedTranscriptIDs.contains($0.id) }
         let rows = TranscriptLayout.rows(visible, running: model.isRunning)
         let latestAnswer = visible.last(where: { $0.kind == .assistant })?.id
+        // An answer is the last thing in the chat: the mark rests under it, and turns while it is written.
+        let endsWithAnswer = visible.last?.kind == .assistant
         GeometryReader { geometry in
             ScrollViewReader { proxy in
                 ScrollView {
@@ -150,9 +152,9 @@ private struct TranscriptView: View {
                             }
                         }
                         if model.isRunning, model.pendingApproval == nil, !TranscriptLayout.hasLive(rows) {
-                            WorkingLine(palette: palette)
-                        } else if !model.isRunning, let usage = model.usageLine {
-                            Text(usage).font(palette.small).foregroundStyle(palette.faint).monospacedDigit()
+                            WorkingLine(palette: palette, writing: endsWithAnswer)
+                        } else if !model.isRunning {
+                            RestLine(mark: endsWithAnswer, usage: model.usageLine, palette: palette)
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
@@ -490,16 +492,42 @@ struct PlanCard: View {
     }
 }
 
-/// While a run starts, before anything arrives that could be folded: the mark, turning.
+/// While a run has nothing folded to show: the mark, turning. It says it is thinking until the answer
+/// starts to come in.
 private struct WorkingLine: View {
     let palette: Palette
+    /// The answer is being written above: the mark alone.
+    var writing = false
 
     var body: some View {
         HStack(spacing: 8) {
             Spark(color: palette.accent, size: 16, active: true)
-            Text("Thinking…").font(palette.small).foregroundStyle(palette.dim)
+            if !writing {
+                Text("Thinking…").font(palette.small).foregroundStyle(palette.dim)
+            }
         }
         .frame(minHeight: 28)
+    }
+}
+
+/// Once a run is over: the mark at rest under the answer, and what the run used.
+private struct RestLine: View {
+    let mark: Bool
+    let usage: String?
+    let palette: Palette
+
+    var body: some View {
+        if mark || usage != nil {
+            HStack(spacing: 8) {
+                if mark {
+                    Spark(color: palette.accent, size: 18)
+                }
+                if let usage {
+                    Text(usage).font(palette.small).foregroundStyle(palette.faint).monospacedDigit()
+                }
+            }
+            .frame(minHeight: 22)
+        }
     }
 }
 

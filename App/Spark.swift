@@ -1,8 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// The app's mark: a small burst of rays in the accent colour. It stands over a new chat and next to the
-/// app's name, and turns slowly while the agent works.
+/// The app's mark: a small burst of rays in the accent colour. It stands over a new chat, next to the
+/// app's name and under the latest answer, and turns slowly while the agent works.
 struct Spark: View {
     let color: Color
     var size: CGFloat = 28
@@ -11,11 +11,13 @@ struct Spark: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { context in
-            let time = context.date.timeIntervalSinceReferenceDate
+            let time: Double = context.date.timeIntervalSinceReferenceDate
+            let turn: Double = active ? (time * 40).truncatingRemainder(dividingBy: 360) : 0
+            let scale: CGFloat = active ? CGFloat(1 + 0.07 * sin(time * 3.2)) : 1
             SparkShape()
                 .fill(color)
-                .rotationEffect(.degrees(active ? (time * 40).truncatingRemainder(dividingBy: 360) : 0))
-                .scaleEffect(active ? 1 + 0.07 * sin(time * 3.2) : 1)
+                .rotationEffect(.degrees(turn))
+                .scaleEffect(scale)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
