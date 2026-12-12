@@ -209,11 +209,19 @@ mcp_live_check() {
 }
 
 shoot() {
-    local udid=$1 name=$2
+    local udid=$1 name=$2 try size
     shift 2
     xcrun simctl launch "$udid" "$BUNDLE_ID" -demo "$@" > /dev/null
     sleep 15
-    xcrun simctl io "$udid" screenshot "shots/$name.png" > /dev/null 2>&1
+    # A launch that is still going shows only the blank launch screen, which makes a small file: wait and
+    # shoot again.
+    for try in 1 2 3; do
+        if [ "$try" -gt 1 ]; then sleep 12; fi
+        xcrun simctl io "$udid" screenshot "shots/$name.png" > /dev/null 2>&1
+        size=0
+        if [ -f "shots/$name.png" ]; then size=$(wc -c < "shots/$name.png" | tr -d ' '); fi
+        if [ "$size" -ge 120000 ]; then break; fi
+    done
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
 }
@@ -278,6 +286,17 @@ ipa)
     tag=$(release_tag) || tag=
     if [ -n "$tag" ] && ls shots/*.png > /dev/null 2>&1; then
         gh release upload "$tag" shots/*.png --clobber --repo "$GITHUB_REPOSITORY" || echo "could not add the screenshots"
+        # Pictures of screens that are gone, left on the release by an older build.
+        gh release view "$tag" --json assets --jq '.assets[].name' --repo "$GITHUB_REPOSITORY" | while IFS= read -r asset; do
+            case "$asset" in
+                *.png)
+                    if [ ! -f "shots/$asset" ]; then
+                        gh release delete-asset "$tag" "$asset" --yes --repo "$GITHUB_REPOSITORY" < /dev/null \
+                            || echo "could not remove $asset"
+                    fi
+                    ;;
+            esac
+        done
     fi
     ;;
 *)

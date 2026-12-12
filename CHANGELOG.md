@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1
+
+- **New chat and Delete chat**: the pencil in the bar and *New chat* in the menu start a new chat; the one you were in stays under Recents. *Delete chat* is in the title's menu and on a long press of a chat in the menu: the chat goes, a new one starts, and *Undo* brings it back for five seconds. After the open chat is deleted the app also starts with a new chat next time. *New topic* (a fresh context in the same chat) moved to the title's menu, next to *Share chat*; `/new` still does it.
+- **One mode chip**: next to + the composer says how the agent works, and its menu is the one place to switch: *Ask before acting*, *Plan mode* or *Bypass permissions*. Plan mode keeps the permissions that were on before it, and the agent builds with them once the plan is ready. The same menu compacts the context. The + menu no longer has permissions or compacting: it only adds things to a message.
+- **Design**: *New chat* leads the menu with the accent on it, the menu's symbols share one size and the text colour, and the menu casts a soft shadow on the chat. The model's name sits next to the send button.
+- **App icon**: the mark in the paper colour on the clay accent, instead of the terminal prompt.
+- CI screenshots: a shot that caught only the blank launch screen is taken again, and pictures an older build left on the release are removed.
+
 ## 0.10.0
 
 - **A chat app, not a terminal**: the look follows the Claude app on iPhone. Warm paper in light mode and warm charcoal in dark, a clay accent, and the monospaced face kept for code and commands. The appearance follows iOS, or is set to Light or Dark in Settings (`/theme system|light|dark`). The terminal themes are gone.
