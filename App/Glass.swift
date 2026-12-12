@@ -43,21 +43,11 @@ extension View {
         }
     }
 
-    /// A round prominent button in `color`: send, run, stop.
+    /// A round prominent button in `color`.
     func roundProminent(_ color: Color) -> some View {
         glassButton(prominent: true)
             .buttonBorderShape(.circle)
             .tint(color)
-    }
-
-    /// The tab bar shrinks while the content scrolls down (iOS 26).
-    @ViewBuilder
-    func minimizingTabBar() -> some View {
-        if #available(iOS 26.0, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
     }
 
     /// Content fades softly under the bars instead of cutting off (iOS 26).
@@ -92,8 +82,8 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// The theme background. Themes with ambient light add two soft accent glows for the glass to refract;
-/// Graphite and Frost stay flat, so the accent is only ever the main action.
+/// The theme background. The chat themes are flat, so the accent is only ever the main action;
+/// a theme with ambient light adds two soft accent glows for the glass to refract.
 struct Backdrop: View {
     let palette: Palette
 

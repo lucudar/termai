@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.1
+
+- **New chat and Delete chat**: the pencil in the bar and *New chat* in the menu start a new chat; the one you were in stays under Recents. *Delete chat* is in the title's menu and on a long press of a chat in the menu: the chat goes, a new one starts, and *Undo* brings it back for five seconds. After the open chat is deleted the app also starts with a new chat next time. *New topic* (a fresh context in the same chat) moved to the title's menu, next to *Share chat*; `/new` still does it.
+- **One mode chip**: next to + the composer says how the agent works, and its menu is the one place to switch: *Ask before acting*, *Plan mode* or *Bypass permissions*. Plan mode keeps the permissions that were on before it, and the agent builds with them once the plan is ready. The same menu compacts the context. The + menu no longer has permissions or compacting: it only adds things to a message.
+- **Design**: *New chat* leads the menu with the accent on it, the menu's symbols share one size and the text colour, and the menu casts a soft shadow on the chat. The model's name sits next to the send button.
+- **App icon**: the mark in the paper colour on the clay accent, instead of the terminal prompt.
+- CI screenshots: a shot that caught only the blank launch screen is taken again, and pictures an older build left on the release are removed.
+
+## 0.10.0
+
+- **A chat app, not a terminal**: the look follows the Claude app on iPhone. Warm paper in light mode and warm charcoal in dark, a clay accent, and the monospaced face kept for code and commands. The appearance follows iOS, or is set to Light or Dark in Settings (`/theme system|light|dark`). The terminal themes are gone.
+- **The Terminal tab is removed**, and the tab bar with it: the chat is the whole screen. `!command` in the composer still runs a command on the SSH host yourself, and the agent runs commands as before.
+- **Menu**: the button on the left of the bar, or a swipe from the left edge, opens a side menu with New topic, Files, Changes, Connectors, the latest chats, All chats and Settings. Files opens as a sheet; *Ask about this file* attaches the file and returns to the chat.
+- **Messages**: yours sit in a bubble on the right; answers are set across the width in a serif reading face. Headings, bullet and numbered lists, task boxes, quotes, rules and tables are drawn as such, and code sits in a box with a copy button. Under an answer: copy it, and for the latest one, try again.
+- **New chat**: the mark, a greeting by the time of day, where the agent works (tap to switch) and three first prompts.
+- **While it works**: one quiet line with the mark turning, the time and a chevron that unfolds the steps. The mark rests under the latest answer. A new topic shows as a divider.
+- **Composer**: the model's name with a chevron, a round send button in the accent colour, and the keyboard's capitals and spelling for messages (commands are typed as they are). The + menu keeps what goes with a message; New topic is in the bar.
+- The system prompt tells the model that Markdown is rendered. Settings and chats from earlier versions load unchanged; a theme saved by an older version counts as following iOS.
+
 ## 0.9.0
 
 - **One chat**: the app opens the chat you were last in instead of an empty one, and it goes on for good. **New topic** (the + menu, or `/new`) clears what the model remembers and leaves a mark in the chat; standing Always answers end with the topic. A context that is 75% full after a task is compacted by itself. Past 400 rows the older part of the chat moves under History, the clock button.

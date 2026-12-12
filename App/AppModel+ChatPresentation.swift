@@ -28,7 +28,7 @@ extension AppModel {
 
     func refreshHomeMetadata() async {
         let key = homePlaceKey
-        guard !isDemoMode, activeHost != nil, !isRunning, !terminalRunning,
+        guard !isDemoMode, activeHost != nil, !isRunning,
               !homeProbes.contains(key),
               Date().timeIntervalSince(homeProbeDates[key] ?? .distantPast) > 60 else { return }
         homeProbes.insert(key)

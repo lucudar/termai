@@ -34,21 +34,9 @@ extension AppModel {
             environment: ChangeEnvironment(identity: "\(host.id)|\(host.address)|\(shell.hostKey)", directory: canonical, label: host.name))
     }
 
+    /// Files is a sheet over the chat: the file goes with the next message, and the sheet closes on the composer.
     func askAboutFile(path: String, text: String) {
         attachments.append(PendingAttachment(name: path, kind: .text(text)))
-        tab = .chat
-    }
-
-    func openFileInTerminal(path: String, context: BrowserContext?) {
-        guard !terminalRunning else { return }
-        if isDemoMode { tab = .terminal; return }
-        if let context, context.files.remote != nil {
-            guard let host = activeHost, context.environment.identity.hasPrefix("\(host.id)|\(host.address)|") else { return }
-            terminalDirectories[terminalKey] = (context.environment.directory + "/" + path as NSString).deletingLastPathComponent
-        } else {
-            guard activeHost == nil else { return }
-            terminalDirectories["local"] = (path as NSString).deletingLastPathComponent
-        }
-        tab = .terminal
+        sheet = nil
     }
 }

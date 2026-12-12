@@ -37,11 +37,6 @@ struct ComposerNotice: Equatable {
     var isError: Bool
 }
 
-/// The tabs: chat, project files and a terminal of your own.
-enum AppTab: Hashable {
-    case chat, files, terminal
-}
-
 /// Every sheet the app shows, from one place, so two presentations never fight over the same view.
 enum AppSheet: Identifiable {
     case share(String)
@@ -54,6 +49,8 @@ enum AppSheet: Identifiable {
     case chats
     case changes
     case settings
+    /// The project's files, from the menu.
+    case files
 
     var id: String {
         switch self {
@@ -64,6 +61,7 @@ enum AppSheet: Identifiable {
         case .chats: return "chats"
         case .changes: return "changes"
         case .settings: return "settings"
+        case .files: return "files"
         }
     }
 }
@@ -98,6 +96,10 @@ struct UserFacingError: LocalizedError {
 @MainActor
 @Observable
 final class AppModel {
+    /// The appearance that follows iOS, as `settings.themeID` holds it. The other two are the ids of
+    /// `Theme.paper` and `Theme.dusk`.
+    static let autoAppearance = "auto"
+
     var profiles: [Profile] = []
     var hosts: [SSHHost] = []
     var settings = AppSettings()
@@ -106,8 +108,11 @@ final class AppModel {
     var isRunning = false
     var pendingApproval: PendingApproval?
     var setup: SetupStep?
-    var tab: AppTab = .chat
+    /// The menu that slides in from the left, over the chat.
+    var menuOpen = false
     var sheet: AppSheet?
+    /// Whether iOS is in dark mode, for the appearance that follows it.
+    var systemDark = UITraitCollection.current.userInterfaceStyle == .dark
     var usageLine: String?
     /// Bumped when the transcript should jump to the bottom.
     var scrollTick = 0
@@ -139,15 +144,6 @@ final class AppModel {
     var changesOutput: String?
     var isDemoMode = false
     @ObservationIgnored var changeTurnID = UUID()
-
-    // The terminal tab.
-    var terminalLines: [TerminalLine] = []
-    var terminalInput = ""
-    var terminalRunning = false
-    /// Bumped when the terminal should jump to the bottom.
-    var terminalTick = 0
-    /// The directory the terminal is in, per environment ("local" or a host id).
-    var terminalDirectories: [String: String] = [:]
 
     // Connectors (remote MCP servers).
     var connectors: [Connector] = []
@@ -191,9 +187,6 @@ final class AppModel {
     @ObservationIgnored var notesCache: [String: String] = [:]
     @ObservationIgnored var runContextLimit = Profile.defaultContextWindow
     @ObservationIgnored var contextHintShown = false
-    @ObservationIgnored var terminalTask: Task<Void, Never>?
-    @ObservationIgnored var terminalHistory: [String] = []
-    @ObservationIgnored var terminalHistoryIndex: Int?
     @ObservationIgnored var mcpClients: [UUID: MCPClient] = [:]
 
     init() {
@@ -201,7 +194,7 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         let demoFlags: Set<String> = ["-demo", "-demoHome", "-demoActivity", "-demoQueue", "-demoExpanded",
                                       "-demoApproval", "-demoChats", "-demoSettings", "-demoSettingsRules",
-                                      "-demoFiles", "-demoChanges", "-demoTerminal", "-demoConnectors"]
+                                      "-demoFiles", "-demoChanges", "-demoMenu", "-demoConnectors"]
         let isDemo = arguments.contains { demoFlags.contains($0) }
         isDemoMode = isDemo
         let support: URL
@@ -224,21 +217,12 @@ final class AppModel {
         settings = storage.loadSettings()
         connectors = storage.loadConnectors()
 
-        // 0.6 makes Graphite the default: a theme still on the old default moves over once, and can go back.
-        let adopted = "theme.graphite.adopted"
-        if !storage.hasFailedLoad(for: "settings.json"), settings.themeID == Theme.desktop.id,
-           isDemo || !UserDefaults.standard.bool(forKey: adopted) {
-            settings.themeID = Theme.graphite.id
-            if !isDemo { storage.saveSettings(settings) }
-        }
-        if !isDemo { UserDefaults.standard.set(true, forKey: adopted) }
-
         if isDemo {
             loadDemo(withApproval: arguments.contains("-demoApproval"), home: arguments.contains("-demoHome"))
             if !arguments.contains("-demoHome") || arguments.contains("-demoFiles") || arguments.contains("-demoChanges") {
                 loadFilesChangesDemo()
             }
-            if arguments.contains("-demoFiles") { tab = .files }
+            if arguments.contains("-demoFiles") { sheet = .files }
             if arguments.contains("-demoChanges") { sheet = .changes }
             if arguments.contains("-demoChats") { sheet = .chats }
             expandAllActivity = arguments.contains("-demoExpanded") || arguments.contains("-demoActivity") || arguments.contains("-demoQueue")
@@ -246,10 +230,7 @@ final class AppModel {
             if arguments.contains("-demoQueue") { send("also check the nginx log") }
             if arguments.contains("-demoSettings") || arguments.contains("-demoSettingsRules") { sheet = .settings }
             if arguments.contains("-demoSettingsRules") { loadSettingsRulesDemo() }
-            if arguments.contains("-demoTerminal") {
-                loadTerminalDemo()
-                tab = .terminal
-            }
+            if arguments.contains("-demoMenu") { menuOpen = true }
             if arguments.contains("-demoConnectors") {
                 loadConnectorsDemo()
                 sheet = .connectors
@@ -301,13 +282,57 @@ final class AppModel {
         }
     }
 
-    func openTerminal() {
-        tab = .terminal
+    /// The menu slides in from the left with the latest chats in it.
+    func openMenu() {
+        Keyboard.hide()
+        refreshRecents()
+        withAnimation(.snappy(duration: 0.28)) { menuOpen = true }
+    }
+
+    func closeMenu() {
+        guard menuOpen else { return }
+        withAnimation(.snappy(duration: 0.24)) { menuOpen = false }
+    }
+
+    // MARK: Appearance
+
+    /// Light, Dark, or whatever iOS is in. A theme saved by an older version counts as following iOS.
+    var appearanceID: String {
+        let saved = settings.themeID
+        return saved == Theme.paper.id || saved == Theme.dusk.id ? saved : Self.autoAppearance
+    }
+
+    func setAppearance(_ id: String) {
+        update { $0.themeID = id }
+        applyAppearance()
+    }
+
+    /// Light and Dark pin the app's windows, sheets included; the automatic appearance hands them back to iOS.
+    func applyAppearance() {
+        let style: UIUserInterfaceStyle
+        switch appearanceID {
+        case Theme.paper.id: style = .light
+        case Theme.dusk.id: style = .dark
+        default: style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows where window.overrideUserInterfaceStyle != style {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
     }
 
     // MARK: Derived state
 
-    var theme: Theme { Theme.named(settings.themeID) }
+    var theme: Theme {
+        switch appearanceID {
+        case Theme.paper.id: return .paper
+        case Theme.dusk.id: return .dusk
+        default: return systemDark ? .dusk : .paper
+        }
+    }
+
     var palette: Palette { Palette(theme: theme, fontSize: settings.fontSize, textScale: settings.textSizeMultiplier ?? 1, contentSizeCategory: contentSizeCategory) }
 
     var activeProfile: Profile? {
@@ -377,7 +402,7 @@ final class AppModel {
             return "Or tell the agent what to do"
         }
         if isRunning { return "Queue a follow-up" }
-        return palette.monospaced ? "message, /command or !shell" : "Ask anything"
+        return showsHome ? "How can I help?" : "Reply…"
     }
 
     func update(_ change: (inout AppSettings) -> Void) {

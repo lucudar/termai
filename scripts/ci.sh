@@ -87,7 +87,7 @@ build_info() {
         python3 - $bins <<'PY'
 import sys
 data = b"".join(open(path, "rb").read() for path in sys.argv[1:])
-for text in ["Manage connectors (soon)", "Manage connectors", "Ask the agent about the output",
+for text in ["Manage connectors (soon)", "Manage connectors", "Earlier chats show up here.",
              "https://mcp.deepwiki.com/mcp", "notifications/initialized", "UIDocumentPickerViewController",
              "GlassEffectContainer", "glassEffect", "tabBarMinimizeBehavior", "Keep a short plan for work",
              "Thought it through", "Not text, so it was saved for the agent to open"]:
@@ -209,11 +209,19 @@ mcp_live_check() {
 }
 
 shoot() {
-    local udid=$1 name=$2
+    local udid=$1 name=$2 try size
     shift 2
     xcrun simctl launch "$udid" "$BUNDLE_ID" -demo "$@" > /dev/null
     sleep 15
-    xcrun simctl io "$udid" screenshot "shots/$name.png" > /dev/null 2>&1
+    # A launch that is still going shows only the blank launch screen, which makes a small file: wait and
+    # shoot again.
+    for try in 1 2 3; do
+        if [ "$try" -gt 1 ]; then sleep 12; fi
+        xcrun simctl io "$udid" screenshot "shots/$name.png" > /dev/null 2>&1
+        size=0
+        if [ -f "shots/$name.png" ]; then size=$(wc -c < "shots/$name.png" | tr -d ' '); fi
+        if [ "$size" -ge 120000 ]; then break; fi
+    done
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
 }
@@ -247,13 +255,15 @@ print(next(d["udid"] for k in keys for d in runtimes[k] if d["name"].startswith(
     sleep 45
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
-    for theme in graphite frost desktop dark crt-green crt-amber light; do shoot "$udid" "$theme" -theme "$theme"; done
+    for theme in paper dusk; do shoot "$udid" "$theme" -theme "$theme"; done
     shoot "$udid" home -demoHome
     shoot "$udid" activity -demoActivity
     shoot "$udid" chats -demoChats
     shoot "$udid" approval -demoApproval
     shoot "$udid" settings -demoSettings -demoSettingsRules
-    shoot "$udid" terminal -demoTerminal
+    shoot "$udid" menu -demoMenu
+    shoot "$udid" menu-dark -demoMenu -theme dusk
+    shoot "$udid" home-dark -demoHome -theme dusk
     shoot "$udid" connectors -demoConnectors
     shoot "$udid" files -demoFiles
     shoot "$udid" changes -demoChanges
@@ -276,6 +286,17 @@ ipa)
     tag=$(release_tag) || tag=
     if [ -n "$tag" ] && ls shots/*.png > /dev/null 2>&1; then
         gh release upload "$tag" shots/*.png --clobber --repo "$GITHUB_REPOSITORY" || echo "could not add the screenshots"
+        # Pictures of screens that are gone, left on the release by an older build.
+        gh release view "$tag" --json assets --jq '.assets[].name' --repo "$GITHUB_REPOSITORY" | while IFS= read -r asset; do
+            case "$asset" in
+                *.png)
+                    if [ ! -f "shots/$asset" ]; then
+                        gh release delete-asset "$tag" "$asset" --yes --repo "$GITHUB_REPOSITORY" < /dev/null \
+                            || echo "could not remove $asset"
+                    fi
+                    ;;
+            esac
+        done
     fi
     ;;
 *)

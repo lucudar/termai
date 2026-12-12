@@ -3,7 +3,7 @@ import TermCore
 
 // MARK: New chat
 
-/// A new chat: a centred place prompt and three plain starter rows.
+/// A new chat: the mark, a greeting, where the agent works, and three first prompts.
 /// Before any gateway exists it shows the setup step instead.
 struct EmptyChatView: View {
     @Environment(AppModel.self) var model
@@ -12,24 +12,25 @@ struct EmptyChatView: View {
         let palette = model.palette
         GeometryReader { geometry in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 0) {
                     if model.profiles.isEmpty {
                         setup(palette)
                     } else {
-                        place(palette).padding(.bottom, 28)
+                        welcome(palette).padding(.bottom, 28)
                         starters(palette)
                     }
                     if let status = model.homeStatus {
                         Text(status.text)
                             .font(palette.small)
                             .foregroundStyle(status.kind == .error ? palette.error : palette.dim)
+                            .multilineTextAlignment(.center)
                             .lineLimit(5)
-                            .padding(.top, 14)
+                            .padding(.top, 16)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 24)
                 .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
         }
         .contentShape(Rectangle())
@@ -37,13 +38,16 @@ struct EmptyChatView: View {
     }
 
     private func setup(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 14) {
+            Spark(color: palette.accent, size: 40)
             Text("Connect a model to start")
-                .font(palette.title)
+                .font(palette.greeting)
                 .foregroundStyle(palette.text)
+                .multilineTextAlignment(.center)
             Text("Add a gateway: a base URL and an API key. Anthropic, OpenAI, OpenRouter and any OpenAI-compatible server work.")
                 .font(palette.small)
                 .foregroundStyle(palette.dim)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 model.showSettings = true
@@ -51,21 +55,42 @@ struct EmptyChatView: View {
                 Text("Add a gateway")
                     .font(palette.bold)
                     .foregroundStyle(palette.onAccent)
-                    .padding(.horizontal, 6)
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 46)
+                    .background(palette.accent, in: Capsule())
             }
-            .glassButton(prominent: true)
-            .tint(palette.accent)
+            .buttonStyle(.plain)
             Text("TermAI \(AppInfo.version)")
                 .font(.caption2)
                 .foregroundStyle(palette.faint)
         }
+        .frame(maxWidth: 420)
     }
 
-    /// The environment and folder are separate runs so only the folder carries the accent.
-    /// Tapping the prompt switches environment or folder.
+    private func welcome(_ palette: Palette) -> some View {
+        VStack(spacing: 16) {
+            Spark(color: palette.accent, size: 40)
+            Text(Self.greeting())
+                .font(palette.greeting)
+                .foregroundStyle(palette.text)
+                .multilineTextAlignment(.center)
+            place(palette)
+        }
+    }
+
+    /// Morning, afternoon, evening or night, by the clock.
+    static func greeting(at date: Date = Date()) -> String {
+        switch Calendar.current.component(.hour, from: date) {
+        case 5..<12: return "Good morning"
+        case 12..<18: return "Good afternoon"
+        case 18..<23: return "Good evening"
+        default: return "Working late?"
+        }
+    }
+
+    /// Where the agent works. Tapping it switches environment or folder.
     private func place(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 8) {
             Menu {
                 EnvironmentMenuContent()
                 if model.activeHost != nil {
@@ -73,17 +98,22 @@ struct EmptyChatView: View {
                     FolderMenuContent()
                 }
             } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    (Text(model.promptHost + ":").foregroundColor(palette.text)
-                     + Text(model.promptFolder).foregroundColor(palette.accent))
-                        .font(palette.prompt)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(model.placeAvailable ? palette.success : palette.faint)
+                        .frame(width: 6, height: 6)
+                    Text(model.placeName)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .truncationMode(.middle)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.faint)
+                        .font(.system(size: 9, weight: .semibold))
                 }
-                .contentShape(Rectangle())
+                .font(palette.small)
+                .foregroundStyle(palette.dim)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .background(palette.surface, in: Capsule())
+                .contentShape(Capsule())
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -97,37 +127,39 @@ struct EmptyChatView: View {
                     Text("\(status.badges.count) uncommitted")
                         .foregroundStyle(palette.warning)
                 }
-                .font(palette.monoSmall)
-                .foregroundStyle(palette.dim)
+                .font(palette.small)
+                .foregroundStyle(palette.faint)
                 .accessibilityElement(children: .combine)
             }
         }
     }
 
     private func starters(_ palette: Palette) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 8) {
             ForEach(model.starters, id: \.self) { title in
                 Button {
                     model.input = title
                     model.submit()
                 } label: {
-                    HStack(spacing: 10) {
-                        Text("→").foregroundStyle(palette.faint)
-                        Text(title).foregroundStyle(palette.dim).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .font(palette.small)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+                    Text(title)
+                        .font(palette.small)
+                        .foregroundStyle(palette.dim)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
+        .frame(maxWidth: 420)
     }
 }
 
 extension AppModel {
-    /// The place as a shell prompt: `iphone:~`, `web1:~`, `web1:~/app`.
+    /// The place in one word pair: `iphone:~`, `web1:~`, `web1:~/app`.
     var promptPlace: String {
         guard let host = activeHost else { return "iphone:~" }
         guard let directory = host.workingDirectory, !directory.isEmpty else { return host.name + ":~" }
@@ -156,7 +188,7 @@ extension AppModel {
     }
 }
 
-// MARK: Menus shared by the header and the terminal
+// MARK: Menus shared by the header, the new chat and Files
 
 struct EnvironmentMenuContent: View {
     @Environment(AppModel.self) var model
@@ -282,7 +314,7 @@ struct ChatsView: View {
                 }
                 .onDelete { offsets in
                     let ids: [UUID] = offsets.map { sessions[$0].id }
-                    ids.forEach { model.deleteSession($0) }
+                    ids.forEach { model.deleteChat($0) }
                 }
                 if hasMore {
                     Button("Show more") { pageSize += 60 }
@@ -312,7 +344,7 @@ struct ChatsView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
-                        model.newSession()
+                        model.newChat()
                         dismiss()
                     } label: {
                         Image(systemName: "square.and.pencil")
@@ -365,7 +397,7 @@ struct ChatDeletionBanner: View {
                 Text(model.pendingDeletedChats.count == 1 ? "Chat deleted" : "Chats deleted")
                     .foregroundStyle(model.palette.text)
                 Text("·").foregroundStyle(model.palette.dim)
-                Button("Undo") { model.undoChatDeletion() }
+                Button("Undo") { model.undoDeletion() }
                     .foregroundStyle(model.palette.accent)
                     .frame(minWidth: 44, minHeight: 44)
             }

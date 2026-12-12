@@ -11,6 +11,8 @@ struct TermAIApp: App {
 
     init() {
         let model = AppModel()
+        // The automatic appearance is right from the first frame: light or dark, as iOS is.
+        model.systemDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
         // One chat: the app opens where it was left, not on a new chat.
         model.restoreChat()
         _model = State(initialValue: model)
@@ -29,6 +31,8 @@ struct TermAIApp: App {
                     if phase == .background { model.commitPendingChatDeletions() }
                     if phase == .active {
                         model.connectionRevision += 1
+                        // A window iOS has rebuilt takes the chosen appearance again.
+                        model.applyAppearance()
                         // A call or another app may have stopped the silent audio that keeps a run going.
                         if model.isRunning, Prefs.shared.keepAlive { BackgroundKeepAlive.shared.start() }
                     }
@@ -66,24 +70,26 @@ struct Palette {
     var faint: Color { theme.faint.map { Color(hex: $0) } ?? dim.opacity(0.7) }
     var accent: Color { Color(hex: theme.accent) }
     /// Text and icons on an accent fill.
-    var onAccent: Color { theme.isDark ? background : .white }
+    var onAccent: Color { theme.onAccent.map { Color(hex: $0) } ?? (theme.isDark ? background : Color.white) }
     var error: Color { Color(hex: theme.error) }
     /// Warm warning text with sufficient contrast on light themes too.
     var warning: Color { theme.isDark ? .orange : Color(hex: 0x995100) }
     var success: Color { Color(hex: theme.success) }
     var code: Color { Color(hex: theme.codeBackground) }
     var sidebar: Color { Color(hex: theme.sidebar ?? theme.codeBackground) }
-    /// A neutral raised surface for prompts and starter chips: a tone off the background, no accent tint.
+    /// A neutral raised surface for chips and starter rows: a tone off the background, no accent tint.
     var surface: Color { text.opacity(theme.isDark ? 0.08 : 0.06) }
+    /// The user's message bubble.
+    var bubble: Color { theme.bubble.map { Color(hex: $0) } ?? surface }
     /// Soft accent light behind the chat.
     var ambient: Bool { theme.ambient }
 
-    /// Terminal themes are monospaced throughout; the others only for code and tool output.
+    /// The chat themes keep the monospaced face for code and tool output only.
     var monospaced: Bool { theme.monospacedUI }
     private var design: Font.Design { monospaced ? .monospaced : .default }
 
     /// UIKit metrics use the live system category; the in-app multiplier is applied first.
-    /// All faces, including terminal output, retain their design while growing with Dynamic Type.
+    /// All faces, including code, retain their design while growing with Dynamic Type.
     private func scaled(_ points: Double, weight: Font.Weight = .regular,
                         design: Font.Design? = nil) -> Font {
         let base = points * min(1.3, max(0.85, textScale))
@@ -100,5 +106,22 @@ struct Palette {
     var chip: Font { scaled(13) }
     var title: Font { monospaced ? bold : scaled(16, weight: .semibold) }
     var greeting: Font { monospaced ? scaled(24, weight: .semibold, design: .monospaced) : scaled(30, design: .serif) }
-    var prompt: Font { scaled(26, weight: .semibold, design: .monospaced) }
+    /// What the user writes: the message bubble and the input.
+    var message: Font { scaled(max(fontSize, 16)) }
+    /// The reading face. Answers are set in a serif, like a page; the interface stays in the system face.
+    var reading: Font { monospaced ? font : scaled(17, design: .serif) }
+    /// The app's name in the menu.
+    var wordmark: Font { scaled(22, weight: .semibold, design: .serif) }
+    /// A screen's own title: the folder in Files.
+    var display: Font { scaled(26, weight: .semibold, design: .serif) }
+
+    /// Headings inside an answer.
+    func heading(_ level: Int) -> Font {
+        if monospaced { return bold }
+        switch level {
+        case 1: return scaled(23, weight: .semibold, design: .serif)
+        case 2: return scaled(20, weight: .semibold, design: .serif)
+        default: return scaled(17, weight: .semibold, design: .serif)
+        }
+    }
 }

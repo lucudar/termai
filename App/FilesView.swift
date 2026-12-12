@@ -2,9 +2,11 @@ import Foundation
 import SwiftUI
 import TermCore
 
-/// A browser rooted at the selected project/workspace. The on-device boundary is enforced in core.
+/// A browser rooted at the selected project or workspace, opened from the menu as a sheet.
+/// The on-device boundary is enforced in core.
 struct FilesScreen: View {
     @Environment(AppModel.self) var model
+    @Environment(\.dismiss) var dismiss
     @State var directory = ""
     @State var entries: [FileEntry] = []
     @State var context: BrowserContext?
@@ -27,7 +29,7 @@ struct FilesScreen: View {
                     folderHeader
                     if filtering {
                         TextField("Filter names", text: $nameFilter)
-                            .font(palette.mono).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .font(palette.font).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .accessibilityLabel("Filter this folder by name")
                     }
                     listing
@@ -54,6 +56,9 @@ struct FilesScreen: View {
                     } label: { Image(systemName: "magnifyingglass") }
                     .accessibilityLabel("Filter names")
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
             .safeAreaInset(edge: .bottom) { changesPill }
             .navigationDestination(isPresented: Binding(
@@ -61,8 +66,7 @@ struct FilesScreen: View {
                     if let path = selectedPath {
                         FilePreviewCard(path: path, text: previewText, message: previewMessage,
                                         loading: previewLoading, palette: palette,
-                            ask: { if let text = previewText { model.askAboutFile(path: path, text: text) } },
-                            terminal: { model.openFileInTerminal(path: path, context: context) })
+                            ask: { if let text = previewText { model.askAboutFile(path: path, text: text) } })
                     }
                 }
         }
@@ -105,13 +109,13 @@ struct FilesScreen: View {
     }
     var folderHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(currentFolderName).font(model.palette.prompt).foregroundStyle(model.palette.text)
+            Text(currentFolderName).font(model.palette.display).foregroundStyle(model.palette.text)
             Menu {
                 EnvironmentMenuContent()
                 if model.activeHost != nil { FolderMenuContent() }
             } label: {
                 Label((git.map { $0.branch + " · " } ?? "") + location, systemImage: "arrow.triangle.branch")
-                    .font(model.palette.monoSmall).foregroundStyle(model.palette.faint)
+                    .font(model.palette.small).foregroundStyle(model.palette.faint)
                     .lineLimit(2).multilineTextAlignment(.leading)
             }
             .accessibilityLabel("Environment and folder: " + location)
@@ -230,7 +234,7 @@ struct FileBrowserRow: View {
         HStack(spacing: 10) {
             Image(systemName: entry.isDirectory ? "folder" : "doc")
                 .foregroundStyle(palette.faint)
-            Text(entry.name).font(palette.mono).foregroundStyle(palette.text).lineLimit(1)
+            Text(entry.name).font(palette.font).foregroundStyle(palette.text).lineLimit(1)
             Spacer(minLength: 4)
             if let badge {
                 Circle().fill(badge.contains("?") ? palette.accent : palette.warning).frame(width: 5, height: 5)
@@ -242,6 +246,7 @@ struct FileBrowserRow: View {
     }
 }
 
+/// A file with line numbers. Ask attaches it to the next message and goes back to the chat.
 struct FilePreviewCard: View {
     var path: String
     var text: String?
@@ -249,7 +254,6 @@ struct FilePreviewCard: View {
     var loading: Bool
     var palette: Palette
     var ask: () -> Void
-    var terminal: () -> Void
     var body: some View {
         Group {
             if loading { ProgressView("Loading file…") }
@@ -258,14 +262,12 @@ struct FilePreviewCard: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
-        .toolbar(.hidden, for: .tabBar)
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(action: ask) { Label("Ask about this file", systemImage: "sparkle") }
                     .disabled(text == nil)
-                Button(action: terminal) { Label("Open in Terminal", systemImage: "terminal") }
             }
         }
     }

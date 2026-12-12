@@ -13,13 +13,13 @@ extension AppModel {
     func runCommand(_ name: String, _ args: String) {
         let changesSession = ["new", "sessions", "retry", "clear", "setup", "compact", "cd"].contains(name)
         if isRunning, changesSession, !((name == "sessions" || name == "cd") && args.isEmpty) {
-            return info("busy. ^C stops the current run")
+            return info("busy. stop the current run first")
         }
         switch name {
         case "help":
             let width = Commands.all.map(\.usage.count).max() ?? 0
             let lines = Commands.all.map { $0.usage.padding(toLength: width + 2, withPad: " ", startingAt: 0) + $0.help }
-            info(lines.joined(separator: "\n") + "\n\n!<command>  run a command on the SSH host yourself\n^C          stop the current run")
+            info(lines.joined(separator: "\n") + "\n\n!<command>  run a command on the SSH host yourself")
         case "setup":
             setup = .name
             info("new API profile. esc cancels.\nprofile name (e.g. openrouter):")
@@ -44,14 +44,16 @@ extension AppModel {
                  ? "approval: \(permissionSummary.lowercased()) for commands, file writes and web requests"
                  : "approval: auto. tool calls run without asking")
         case "theme":
-            if args.isEmpty {
-                info(Theme.all.map { ($0.id == theme.id ? "* " : "  ") + $0.id.padding(toLength: 11, withPad: " ", startingAt: 0) + $0.name }
-                    .joined(separator: "\n"))
-            } else if let match = Theme.all.first(where: { $0.id == args.lowercased() || $0.name.lowercased().hasPrefix(args.lowercased()) }) {
-                update { $0.themeID = match.id }
-                info("theme: \(match.name)")
+            // Light, dark, or whatever iOS is in.
+            let options: [(id: String, name: String)] = [(Self.autoAppearance, "system"), (Theme.paper.id, "light"), (Theme.dusk.id, "dark")]
+            let wanted = args.lowercased()
+            if wanted.isEmpty {
+                info(options.map { ($0.id == appearanceID ? "* " : "  ") + $0.name }.joined(separator: "\n"))
+            } else if let match = options.first(where: { $0.name == wanted || $0.id == wanted }) {
+                setAppearance(match.id)
+                info("appearance: \(match.name)")
             } else {
-                fail("unknown theme. options: " + Theme.all.map(\.id).joined(separator: ", "))
+                fail("usage: /theme system|light|dark")
             }
         case "system":
             if args.isEmpty {
@@ -266,7 +268,7 @@ extension AppModel {
                 self.info("project: \(host.name):\(path)\nfile tools and commands now start there. an AGENTS.md or CLAUDE.md in it is read automatically")
             } catch {
                 if error is CancellationError || Task.isCancelled {
-                    self.info("^C")
+                    self.info("stopped")
                 } else {
                     self.fail("cd: \(error.localizedDescription)")
                 }
@@ -319,7 +321,7 @@ extension AppModel {
                                 : numbers + ". the model now sees this summary:\n\n\(trimmed)")
             } catch {
                 if error is CancellationError || Task.isCancelled {
-                    self.info("^C. nothing changed")
+                    self.info("stopped. nothing changed")
                 } else {
                     self.fail("compact: \(error.localizedDescription)")
                 }

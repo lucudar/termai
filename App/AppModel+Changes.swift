@@ -90,14 +90,14 @@ extension AppModel {
             // Do not silently include unrelated staged changes, nor files outside this project.
             let prefix = environment.directory + "/"
             guard files.allSatisfy({ $0.path.hasPrefix(prefix) && ($0.path as NSString).standardizingPath.hasPrefix(prefix) }) else {
-                throw UserFacingError(message: "Some tracked paths are outside the project; commit them manually in Terminal")
+                throw UserFacingError(message: "Some tracked paths are outside the project; commit them yourself over SSH")
             }
             let paths = files.map { String($0.path.dropFirst(prefix.count)) }
             let staged = TextBuffer(limit: 200_000)
             let stagedCommand = "cd \(Shell.quote(environment.directory)) && git diff --cached --name-only -z"
             let stagedCode = try await remote.shell.run(command: "sh -c " + Shell.quote(stagedCommand), timeout: 30) { staged.append($0) }
             guard stagedCode == 0, staged.value.isEmpty else {
-                throw UserFacingError(message: "The index already contains staged changes. Review/commit them in Terminal first.")
+                throw UserFacingError(message: "The index already contains staged changes. Review or commit them over SSH first.")
             }
             let output = TextBuffer(limit: 200_000)
             let command = "cd \(Shell.quote(environment.directory)) && GIT_LITERAL_PATHSPECS=1 git add -- \(paths.map(Shell.quote).joined(separator: " ")) && git commit -m \(Shell.quote(message)) && git push"

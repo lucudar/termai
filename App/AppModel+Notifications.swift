@@ -121,7 +121,8 @@ final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDele
         guard let chatString = info["chatID"] as? String, let chatID = UUID(uuidString: chatString) else { return }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             if model.session.id != chatID { model.openSession(chatID) }
-            model.tab = .chat
+            // Back to the chat itself: nothing over it.
+            model.menuOpen = false
             model.sheet = nil
             return
         }
