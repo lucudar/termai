@@ -1,8 +1,8 @@
 import SwiftUI
 import TermCore
 
-/// The menu that slides in from the left: a new topic, the project's files and changes, connectors,
-/// the latest chats, and Settings at the bottom.
+/// The menu that slides in from the left: a new chat, every chat, the project's files and changes,
+/// connectors, the latest chats, and Settings at the bottom.
 struct DrawerView: View {
     @Environment(AppModel.self) var model
 
@@ -23,11 +23,15 @@ struct DrawerView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    DrawerRow(title: "New topic", symbol: "square.and.pencil", palette: palette) {
+                    NewChatRow(palette: palette) {
                         model.closeMenu()
-                        model.newSession()
+                        model.newChat()
                     }
-                    .disabled(model.session.messages.isEmpty || model.isRunning)
+                    .disabled(model.isRunning)
+                    DrawerRow(title: "Chats", symbol: "bubble.left.and.bubble.right", palette: palette) {
+                        model.closeMenu()
+                        model.showChats()
+                    }
                     DrawerRow(title: "Files", symbol: "folder", detail: model.folderName, palette: palette) {
                         show(.files)
                     }
@@ -62,11 +66,13 @@ struct DrawerView: View {
                             model.openSession(summary.id)
                         }
                         .disabled(model.isRunning)
-                    }
-                    if !recents.isEmpty {
-                        DrawerRow(title: "All chats", symbol: "clock.arrow.circlepath", palette: palette) {
-                            model.closeMenu()
-                            model.showChats()
+                        // A long press deletes the chat. Deleting the open one starts a new chat.
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                model.deleteChat(summary.id)
+                            } label: {
+                                Label("Delete chat", systemImage: "trash")
+                            }
                         }
                     }
                 }
@@ -84,12 +90,48 @@ struct DrawerView: View {
             .padding(.vertical, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.sidebar.ignoresSafeArea())
+        .background {
+            // A soft shadow lifts the menu off the chat it covers.
+            palette.sidebar
+                .ignoresSafeArea()
+                .shadow(color: Color.black.opacity(palette.theme.isDark ? 0.45 : 0.14), radius: 18, x: 6, y: 0)
+        }
     }
 
     private func show(_ sheet: AppSheet) {
         model.closeMenu()
         model.sheet = sheet
+    }
+}
+
+/// The menu's first line: a new chat, with the accent on its symbol.
+struct NewChatRow: View {
+    @Environment(\.isEnabled) var isEnabled
+    let palette: Palette
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(palette.accent)
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(palette.onAccent)
+                }
+                .frame(width: 26, height: 26)
+                Text("New chat")
+                    .font(palette.bold)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
     }
 }
 
@@ -105,10 +147,11 @@ struct DrawerRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
+                // Every symbol sits in the same box, in the text colour, so the lines read as one column.
                 Image(systemName: symbol)
-                    .font(.system(size: 16))
-                    .foregroundStyle(palette.dim)
-                    .frame(width: 24)
+                    .font(.system(size: 17))
+                    .foregroundStyle(palette.text.opacity(0.78))
+                    .frame(width: 26, height: 26)
                 Text(title)
                     .font(palette.font)
                     .foregroundStyle(palette.text)

@@ -4,7 +4,8 @@ import TermCore
 import UIKit
 
 /// The chat: a new chat or the transcript, with the composer floating over it. The bar holds the menu
-/// button, the chat with where it runs (a menu to switch environment and folder), and a new topic.
+/// button, the chat with where it runs (a menu for the chat itself, the environment and the folder),
+/// and a new chat.
 struct ChatScreen: View {
     @Environment(AppModel.self) var model
     @FocusState var inputFocused: Bool
@@ -14,7 +15,7 @@ struct ChatScreen: View {
         @Bindable var model = model
         let palette = model.palette
         let title = model.showsHome ? "" : model.session.title
-        let canStartTopic = !model.session.messages.isEmpty && !model.isRunning
+        let canStartChat = !model.showsHome && !model.isRunning
 
         NavigationStack {
             Group {
@@ -50,13 +51,13 @@ struct ChatScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        model.newSession()
+                        model.newChat()
                     } label: {
                         Image(systemName: "square.and.pencil")
-                            .foregroundStyle(canStartTopic ? palette.text : palette.faint)
+                            .foregroundStyle(canStartChat ? palette.text : palette.faint)
                     }
-                    .disabled(!canStartTopic)
-                    .accessibilityLabel("New topic")
+                    .disabled(!canStartChat)
+                    .accessibilityLabel("New chat")
                 }
             }
         }
@@ -72,7 +73,8 @@ struct ChatScreen: View {
     }
 }
 
-/// The chat title over where it runs, `web1 · app`. Tapping it switches environment or folder.
+/// The chat title over where it runs, `web1 · app`. Tapping it opens the chat's own actions (share, a new
+/// topic, delete) and switches environment or folder.
 private struct PlaceHeader: View {
     @Environment(AppModel.self) private var model
     let title: String
@@ -80,6 +82,28 @@ private struct PlaceHeader: View {
 
     var body: some View {
         Menu {
+            Section {
+                Button {
+                    model.present(.share(Markdown.export(model.session)))
+                } label: {
+                    Label("Share chat", systemImage: "square.and.arrow.up")
+                }
+                .disabled(model.session.isEmpty)
+                Button {
+                    model.newSession()
+                } label: {
+                    Text("New topic")
+                    Text("The chat goes on, the context starts fresh")
+                    Image(systemName: "square.split.1x2")
+                }
+                .disabled(model.session.messages.isEmpty || model.isRunning)
+                Button(role: .destructive) {
+                    model.deleteChat(model.session.id)
+                } label: {
+                    Label("Delete chat", systemImage: "trash")
+                }
+                .disabled(model.isRunning)
+            }
             EnvironmentMenuContent()
             if model.activeHost != nil {
                 Divider()
@@ -115,7 +139,7 @@ private struct PlaceHeader: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .accessibilityLabel(title.isEmpty ? "In \(model.placeName)" : "\(title), in \(model.placeName)")
-        .accessibilityHint("Switches environment and folder")
+        .accessibilityHint("Chat actions, environment and folder")
     }
 }
 

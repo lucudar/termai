@@ -314,7 +314,7 @@ struct ChatsView: View {
                 }
                 .onDelete { offsets in
                     let ids: [UUID] = offsets.map { sessions[$0].id }
-                    ids.forEach { model.deleteSession($0) }
+                    ids.forEach { model.deleteChat($0) }
                 }
                 if hasMore {
                     Button("Show more") { pageSize += 60 }
@@ -344,12 +344,12 @@ struct ChatsView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
-                        model.newSession()
+                        model.newChat()
                         dismiss()
                     } label: {
                         Image(systemName: "square.and.pencil")
                     }
-                    .accessibilityLabel("New topic")
+                    .accessibilityLabel("New chat")
                 }
             }
         }
@@ -397,7 +397,7 @@ struct ChatDeletionBanner: View {
                 Text(model.pendingDeletedChats.count == 1 ? "Chat deleted" : "Chats deleted")
                     .foregroundStyle(model.palette.text)
                 Text("·").foregroundStyle(model.palette.dim)
-                Button("Undo") { model.undoChatDeletion() }
+                Button("Undo") { model.undoDeletion() }
                     .foregroundStyle(model.palette.accent)
                     .frame(minWidth: 44, minHeight: 44)
             }
