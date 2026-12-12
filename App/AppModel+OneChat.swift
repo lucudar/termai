@@ -5,12 +5,16 @@ import TermCore
 extension AppModel {
     /// The chat the app was last in.
     static let lastChatKey = "chat.last"
+    /// What `lastChatKey` holds once the open chat was deleted: the app then starts with a new chat.
+    static let freshChatMark = "new"
     /// A chat whose new topic is not on disk yet: a chat with an empty context is not written.
     static let topicResetKey = "chat.topicReset"
     /// The line a new topic leaves in the transcript. The chat draws it as a divider.
     static let topicMark = "· · ·  new topic  · · ·"
     static let rollOverRows = 400
     static let rowsKeptOnScreen = 60
+    /// The chat that was on screen when it was deleted. Undo opens it again.
+    static var deletedOpenChat: UUID?
 
     // MARK: One chat
 
@@ -18,10 +22,11 @@ extension AppModel {
     func restoreChat() {
         guard !isDemoMode, session.isEmpty else { return }
         defer { showStorageWarnings() }
-        let saved = UserDefaults.standard.string(forKey: Self.lastChatKey).flatMap { UUID(uuidString: $0) }
-        if let saved, let loaded = storage.loadSession(id: saved) {
-            adopt(loaded)
+        if let noted = UserDefaults.standard.string(forKey: Self.lastChatKey) {
+            // Once the open chat was deleted the note is not an id, and the app starts with a new chat.
+            if let saved = UUID(uuidString: noted), let loaded = storage.loadSession(id: saved) { adopt(loaded) }
         } else if let latest = storage.sessionSummaries(limit: 1).first, let loaded = storage.loadSession(id: latest.id) {
+            // No note yet: the first launch after an update from a version that kept none.
             adopt(loaded)
         }
     }
@@ -39,6 +44,58 @@ extension AppModel {
             }
         }
         session = restored
+        refreshChanges()
+        scrollTick += 1
+    }
+
+    // MARK: New chat, delete chat
+
+    /// A new chat. The one on screen is saved and stays in the menu, under Recents.
+    func newChat() {
+        guard !isRunning else { return info("busy. stop the current run first") }
+        guard !changesBusy, !session.transcript.isEmpty || !session.messages.isEmpty else { return }
+        saveSessionNow()
+        session = Session()
+        resetChatState()
+        refreshRecents()
+    }
+
+    /// Deletes a chat. Deleting the one on screen starts a new chat; Undo, for a few seconds, opens it again.
+    func deleteChat(_ id: UUID) {
+        guard id == session.id else { return deleteSession(id) }
+        guard !isRunning else { return info("busy. stop the current run first") }
+        guard !changesBusy, pendingDeletedChats[id] == nil else { return }
+        Self.deletedOpenChat = id
+        deleteSession(id)
+        resetChatState()
+        // The next launch starts with a new chat, not with whichever chat is left.
+        if !isDemoMode { UserDefaults.standard.set(Self.freshChatMark, forKey: Self.lastChatKey) }
+    }
+
+    /// Undo in the banner: deleted chats come back, and the one that was on screen is opened again unless
+    /// a new chat has been started since.
+    func undoDeletion() {
+        let reopen = Self.deletedOpenChat
+        Self.deletedOpenChat = nil
+        undoChatDeletion()
+        guard let reopen, !isRunning, showsHome, let loaded = storage.loadSession(id: reopen) else { return }
+        resume(loaded)
+    }
+
+    /// What belonged to the chat that was on screen and must not carry over into the next one.
+    func resetChatState() {
+        attachments = []
+        notesCache = [:]
+        alwaysAllow = false
+        usageLine = nil
+        lastInputTokens = 0
+        contextHintShown = false
+        if settings.alwaysStartWithDefault == true, let profile = activeProfile {
+            update {
+                $0.activeModel = profile.preferredModel
+                $0.effort = profile.defaultEffort
+            }
+        }
         refreshChanges()
         scrollTick += 1
     }

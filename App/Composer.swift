@@ -2,8 +2,8 @@ import SwiftUI
 import TermCore
 import UIKit
 
-/// The input card: the text on top and the controls under it. Exceptional permissions, the context ring
-/// and queued prompts show only when relevant. The place (environment and folder) is in the chat header.
+/// The input card: the text on top and the controls under it: what to add, how the agent works, the model
+/// and send. Queued prompts show only when relevant. The place (environment and folder) is in the chat header.
 struct Composer: View {
     @Environment(AppModel.self) var model
     var inputFocused: FocusState<Bool>.Binding
@@ -47,7 +47,7 @@ struct Composer: View {
     }
 
     /// Two rows in one card: the text has the full width, and the controls sit under it. Left: what to
-    /// add and how the agent works (plan or build). Right: the model, the permissions and context, send.
+    /// add and how the agent works (ask, plan or bypass). Right: the model and send.
     private func inputSurface(_ palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let notice = model.composerNotice {
@@ -68,10 +68,6 @@ struct Composer: View {
                 ModeChip(palette: palette)
                 Spacer(minLength: 4)
                 if !model.isRunning && model.pendingApproval == nil { ModelMenu(palette: palette) }
-                if model.settings.approvalMode != .ask || model.alwaysAllow
-                    || !model.activeApprovalRules.isEmpty || model.contextFraction >= 0.6 {
-                    AgentChip(palette: palette)
-                }
                 SendButton(palette: palette, send: send)
             }
         }
@@ -181,8 +177,8 @@ struct ChipLabel: View {
 
 // MARK: Inside the card
 
-/// What to add to the next message, and how the agent may act. A new topic, the chats, files and
-/// settings are in the bar and the menu.
+/// What to add to the next message: photos, files, a folder, a slash command, a connector. How the agent
+/// works is the chip next to it; chats, files and settings are in the bar and the menu.
 private struct PlusMenu: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
@@ -213,18 +209,6 @@ private struct PlusMenu: View {
                 } label: {
                     Label("Slash commands", systemImage: "slash.circle")
                 }
-            }
-            Section {
-                Menu("Permissions") {
-                    Button("Ask before acting") { model.setApproval(.ask) }
-                    Button("Bypass permissions") { model.setApproval(.auto) }
-                }
-                Button { model.compactSession() } label: {
-                    Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left")
-                }
-                .disabled(model.session.messages.isEmpty || model.isRunning)
-            }
-            Section {
                 Button {
                     model.present(.connectors)
                 } label: {
@@ -302,7 +286,7 @@ private struct ModelMenu: View {
             }
             .foregroundStyle(palette.dim)
             .padding(.horizontal, 6)
-            .frame(minWidth: 44, maxWidth: 170, minHeight: 44)
+            .frame(minWidth: 44, maxWidth: 170, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
         }
         // A plain label: iOS 26 would otherwise draw its own tinted capsule around every menu.
@@ -440,86 +424,6 @@ private struct NoticeLine: View {
         .font(palette.small)
         .foregroundStyle(notice.isError ? palette.error : palette.success)
         .transition(.opacity)
-    }
-}
-
-/// How freely the agent acts and how full its context window is, compact inside the card. The menu
-/// switches permissions and compacts the session.
-private struct AgentChip: View {
-    @Environment(AppModel.self) private var model
-    let palette: Palette
-
-    var body: some View {
-        let bypass = model.settings.approvalMode == .auto || model.alwaysAllow
-        let fraction = model.contextFraction
-        let ring = fraction >= 0.85 ? palette.error : palette.dim
-        Menu {
-            Section("Permissions") {
-                Button {
-                    model.setApproval(.ask)
-                } label: {
-                    if bypass {
-                        Text("Ask before acting")
-                    } else {
-                        Label(model.permissionSummary, systemImage: "checkmark")
-                    }
-                }
-                Button {
-                    model.setApproval(.auto)
-                } label: {
-                    if bypass {
-                        Label("Bypass permissions", systemImage: "checkmark")
-                    } else {
-                        Text("Bypass permissions")
-                    }
-                }
-            }
-            Section {
-                Button {
-                    model.compactSession()
-                } label: {
-                    Label("Compact the session", systemImage: "arrow.down.right.and.arrow.up.left")
-                }
-                .disabled(model.session.messages.isEmpty || model.isRunning)
-            } header: {
-                Text(verbatim: "Context window: \(model.contextSummary) (\(model.contextPercent)%)")
-            }
-        } label: {
-            HStack(spacing: 5) {
-                if bypass || !model.activeApprovalRules.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: bypass ? "bolt.shield" : "checkmark.shield")
-                            .font(.system(size: 12, weight: .medium))
-                        Text(model.shortPermissionSummary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(bypass ? palette.error : palette.dim)
-                    .padding(.horizontal, 6).padding(.vertical, 6)
-                    .background(palette.surface, in: Capsule())
-                }
-                if fraction >= 0.6 {
-                    ZStack {
-                        Circle().stroke(palette.faint.opacity(0.5), lineWidth: 2)
-                        Circle()
-                            .trim(from: 0, to: CGFloat(fraction))
-                            .stroke(ring, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 12, height: 12)
-                    Text(verbatim: "\(model.contextPercent)%")
-                        .foregroundStyle(palette.faint)
-                        .monospacedDigit()
-                }
-            }
-            .font(.system(size: 12))
-            .padding(.horizontal, 6)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(model.permissionSummary), context \(model.contextPercent)%")
     }
 }
 
