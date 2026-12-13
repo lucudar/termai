@@ -35,6 +35,19 @@ struct DrawerView: View {
                     DrawerRow(title: "Files", symbol: "folder", detail: model.folderName, palette: palette) {
                         show(.files)
                     }
+                    // A shell and a browser on the server: what a computer would be used for.
+                    DrawerRow(title: "Terminal", symbol: "apple.terminal",
+                              detail: model.terminalController?.isLive == true ? "running" : model.activeHost?.name,
+                              palette: palette) {
+                        model.openTerminal()
+                    }
+                    .disabled(model.activeHost == nil)
+                    DrawerRow(title: "Preview", symbol: "safari",
+                              detail: model.previewController?.port.map { ":\($0)" },
+                              palette: palette) {
+                        model.openPreview()
+                    }
+                    .disabled(model.activeHost == nil)
                     if !model.changedFiles.isEmpty {
                         DrawerRow(title: "Changes", symbol: "plus.forwardslash.minus",
                                   detail: "\(model.changedFiles.count)", palette: palette) {

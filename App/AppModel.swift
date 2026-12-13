@@ -66,6 +66,16 @@ enum AppSheet: Identifiable {
     }
 }
 
+/// Tools that take the whole screen over the chat.
+enum AppCover: String, Identifiable {
+    /// A shell on a pseudo-terminal on the SSH environment.
+    case terminal
+    /// A web app on the SSH environment, through a forwarded port.
+    case preview
+
+    var id: String { rawValue }
+}
+
 /// The `/setup` wizard: each step consumes one line of input.
 enum SetupStep {
     case name
@@ -110,7 +120,18 @@ final class AppModel {
     var setup: SetupStep?
     /// The menu that slides in from the left, over the chat.
     var menuOpen = false
+    /// On a wide screen (iPad) the menu is a sidebar beside the chat; this hides it.
+    var sidebarCollapsed = false
+    /// Set by the root view: the window is wide enough for the sidebar.
+    var wideLayout = false
     var sheet: AppSheet?
+    /// The terminal or the preview, full screen.
+    var cover: AppCover?
+    /// The shell and the preview live on when their screen closes, until they end or the environment changes.
+    var terminalController: TerminalController?
+    var previewController: PreviewController?
+    /// A file open in the editor over Files.
+    var editorDocument: EditorDocument?
     /// Whether iOS is in dark mode, for the appearance that follows it.
     var systemDark = UITraitCollection.current.userInterfaceStyle == .dark
     var usageLine: String?
@@ -194,7 +215,8 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         let demoFlags: Set<String> = ["-demo", "-demoHome", "-demoActivity", "-demoQueue", "-demoExpanded",
                                       "-demoApproval", "-demoChats", "-demoSettings", "-demoSettingsRules",
-                                      "-demoFiles", "-demoChanges", "-demoMenu", "-demoConnectors"]
+                                      "-demoFiles", "-demoChanges", "-demoMenu", "-demoConnectors",
+                                      "-demoTerminal", "-demoPreview", "-demoEditor"]
         let isDemo = arguments.contains { demoFlags.contains($0) }
         isDemoMode = isDemo
         let support: URL
@@ -234,6 +256,18 @@ final class AppModel {
             if arguments.contains("-demoConnectors") {
                 loadConnectorsDemo()
                 sheet = .connectors
+            }
+            if arguments.contains("-demoTerminal"), let host = activeHost {
+                terminalController = TerminalController(host: host)
+                cover = .terminal
+            }
+            if arguments.contains("-demoEditor") {
+                sheet = .files
+                editorDocument = EditorDocument(path: "config.py", text: Self.demoConfig, context: nil)
+            }
+            if arguments.contains("-demoPreview"), let host = activeHost {
+                previewController = PreviewController(host: host)
+                cover = .preview
             }
         } else {
             refreshRecents()
@@ -275,6 +309,15 @@ final class AppModel {
         }
     }
 
+    /// The terminal or the preview, once a menu that asked for it has closed.
+    func presentCover(_ next: AppCover) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            self?.sheet = nil
+            self?.cover = next
+        }
+    }
+
     func presentPhotos() {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -287,6 +330,17 @@ final class AppModel {
         Keyboard.hide()
         refreshRecents()
         withAnimation(.snappy(duration: 0.28)) { menuOpen = true }
+    }
+
+    /// The menu button and ⌘0: the sidebar on a wide screen, the sliding menu on a phone.
+    func toggleMenu() {
+        if wideLayout {
+            withAnimation(.snappy(duration: 0.25)) { sidebarCollapsed.toggle() }
+        } else if menuOpen {
+            closeMenu()
+        } else {
+            openMenu()
+        }
     }
 
     func closeMenu() {
@@ -470,6 +524,11 @@ final class AppModel {
             if !attachments.isEmpty { send("") }
         case .prompt(let text): send(text)
         case .shell(let command):
+            // vim, htop, less and the like need a real terminal: they run there instead.
+            if ShellCommand.needsTTY(command), activeHost != nil {
+                openTerminal(running: command)
+                return
+            }
             append(.user, trimmed)
             runShell(command)
         case .command(let name, let args):

@@ -24,6 +24,8 @@ public enum Commands {
         .init(name: "profile", usage: "/profile [name]", help: "show or switch API profile"),
         .init(name: "host", usage: "/host [name|off]", help: "show or switch SSH host"),
         .init(name: "cd", usage: "/cd [path|off]", help: "project folder on the SSH host"),
+        .init(name: "terminal", usage: "/terminal", help: "open a real terminal on the SSH host (vim, htop, tmux)"),
+        .init(name: "preview", usage: "/preview [port]", help: "open a web app running on the SSH host"),
         .init(name: "plan", usage: "/plan [task]", help: "plan first: look around and plan before changing anything"),
         .init(name: "build", usage: "/build", help: "build straight away, without the planning step"),
         .init(name: "approve", usage: "/approve [ask|auto]", help: "tool approval mode"),

@@ -36,9 +36,9 @@ struct ChatScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         inputFocused = false
-                        model.openMenu()
+                        model.toggleMenu()
                     } label: {
-                        Image(systemName: "line.3.horizontal")
+                        Image(systemName: model.wideLayout ? "sidebar.left" : "line.3.horizontal")
                             .foregroundStyle(palette.text)
                     }
                     .accessibilityLabel("Menu")
@@ -182,10 +182,12 @@ private struct TranscriptView: View {
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
+                    // A readable measure on iPad; a phone is narrower than this anyway.
+                    .frame(maxWidth: 760, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     // A short chat starts at the top rather than hugging the input.
-                    .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
                 }
                 // Stay pinned to the newest output while it streams, unless the user scrolls up.
                 .defaultScrollAnchor(.bottom)

@@ -2,7 +2,9 @@
 
 A coding agent for iPhone, in the spirit of Claude Code. Point it at any gateway that speaks the OpenAI-compatible or the Anthropic Messages API (base URL, API key, model IDs). On your servers it runs commands over SSH and reads, edits and searches the files of a project folder. Without a server it works in an on-device workspace. It can also fetch URLs.
 
-The app has three tabs: **Chat**, **Files** and **Terminal**. Chat has one header button for saved chats, a plain new-chat home, a composer with a **+** menu and a model picker with reasoning effort. Tap the header to switch environment or folder. Tool calls form a flat timeline and the current plan fits on one line; a changes pill opens review above the composer. Files browses the current SSH project or on-device workspace, with a full-screen numbered viewer and Git change dots. Terminal is where you run commands yourself. **Settings** opens from the gear in Chats and holds connection status, revocable Always rules, notifications, connectors and the look. Built with the iOS 26 SDK, the bars and composer use Liquid Glass (a frosted material on iOS 17 to 25). The terminal themes keep the classic CLI look.
+The app is one chat screen with a menu on the left (a sidebar on iPad). From the menu: **Chats**, **Files** (browse and **edit** the project's files), **Changes** (the agent's diffs, undo, commit and push), **Terminal** (a real shell on the server: vim, htop, tmux), **Preview** (a web app running on the server, in an in-app browser), **Connectors** and **Settings**. The look is warm paper in light mode and warm charcoal in dark, with a clay accent; built with the iOS 26 SDK, the bars and the composer use Liquid Glass (a frosted material on iOS 17 to 25).
+
+The idea: what you would do on a computer next to the agent, reading the code, fixing a line by hand, running `git rebase -i` or `htop`, opening the site you just deployed, works from the phone too.
 
 ## Install
 
@@ -34,7 +36,7 @@ Photos go to the model as images (it needs to be a vision model). PDFs go in as 
 
 ### Files and Changes
 
-The **Files** tab lists folders first with faint icons, monospaced names, hairline separators and no size labels. The subtitle shows the Git branch and host:path; use the leading parent button to go up and pull to refresh. The magnifier toggles a local name filter for the current listing. Modified files have a warning dot; untracked files have an accent dot. Tap a file for a full-screen numbered UTF-8 viewer (up to 200 KB), with **Ask about this file** to attach its content to your next chat prompt and **Open in Terminal** to switch to its folder. With no SSH project selected, **Open folder…** uses the existing folder picker.
+**Files** (in the menu) lists folders first with faint icons, monospaced names, hairline separators and no size labels. The subtitle shows the Git branch and host:path; use the leading parent button to go up and pull to refresh. The magnifier toggles a local name filter for the current listing. Modified files have a warning dot; untracked files have an accent dot. Tap a file for a full-screen numbered UTF-8 viewer (up to 200 KB), with **Edit** (the pencil, see *Editing files*) and **Ask about this file** to attach its content to your next chat prompt. With no SSH project selected, **Open folder…** uses the existing folder picker.
 
 Agent `write_file` and `edit_file` changes are recorded per chat and turn. Open **Changes** from the changes pill above the composer or the Files capsule for per-file unified diffs and added/deleted line counts. **Undo last turn** and **Undo all** require confirmation, restore originals, delete newly created files, and tell the model what was reverted. External edits stop undo rather than being overwritten; binary, unreadable and over-512-KB files remain listed without snapshots or undo. Shell, terminal and MCP mutations cannot be tracked by these file-tool snapshots. Sidecars under `changes/<session>.json` leave old session JSON unchanged.
 
@@ -68,7 +70,9 @@ In the Anthropic format the app sends `anthropic-version: 2023-06-01` unless a c
 | Input | What it does |
 | --- | --- |
 | plain text | send a prompt to the agent |
-| `!uptime` | run a command on the selected SSH host yourself |
+| `!uptime` | run a command on the selected SSH host yourself (`!vim`, `!htop` and the like open the terminal) |
+| `/terminal` | open the terminal on the SSH host |
+| `/preview [port]` | open a web app on the SSH host |
 | `/model [id]` | list or switch models |
 | `/effort [auto\|low\|medium\|high\|extra\|max]` | reasoning effort |
 | `/profile [name]` | list or switch API profiles |
@@ -83,12 +87,40 @@ In the Anthropic format the app sends `anthropic-version: 2023-06-01` unless a c
 
 ### Terminal
 
-The **Terminal** tab (also *Open terminal* in **+**) runs your own commands, apart from the chat:
+**Terminal** in the menu (or `/terminal`, or ⌘T) opens a login shell on the chat's SSH environment, on a real pseudo-terminal, so full-screen programs work: `vim`, `nano`, `htop`, `less`, `tmux attach`, `git add -p`, `ssh` to the next host. It starts in the open project folder.
 
-- On an SSH environment each command runs on the host, and the terminal keeps the folder between commands, so `cd` works. Full-screen programs (`vim`, `top`, `less`, …) need a real TTY and are not supported.
-- On *This iPhone* a small set of file commands works in the on-device workspace: `ls`, `cd`, `pwd`, `cat`, `head`, `tail`, `mkdir`, `touch`, `rm`, `mv`, `cp` and `echo` (with `>` and `>>`). `help` lists them, `clear` clears the screen.
-- The key row has `esc`, history `↑ ↓`, `^C` (stop), `|`, `~`, `/`, `-`, `&&`, `>`, `$` and `paste`, and at its right end a key that puts the keyboard away. Tapping or dragging the output does the same.
-- *Ask the agent about the output* attaches the last command and its output to the chat.
+- The key row over the keyboard has esc, ctrl, tab, the arrows and the symbols a phone keyboard hides; a hardware keyboard works as on a computer.
+- The shell keeps running when you close the screen (the chevron at the top left) and is there when you open it again. It has its own SSH connection, so the agent's commands and switching the chat's folder do not touch it. *End session* in the ⋯ menu closes it; *Reconnect* starts a new one.
+- `!vim notes.txt`, `!htop`, `!less log.txt` and other commands that need a terminal, typed in the chat, open the terminal and run there.
+- ⋯ › *Ask the agent about the screen* puts what the terminal shows into the message box.
+- Text size is in the ⋯ menu.
+
+### Preview
+
+**Preview** in the menu (or `/preview 3000`, or ⌘⇧P) opens a web app running on the server in a browser inside TermAI. The port on the server is forwarded over SSH to a port on the iPhone (like `ssh -L`), so a dev server that only listens on the server's `localhost` works, with nothing opened to the internet.
+
+- The port menu lists the ports the server listens on (`ss` or `netstat`), and the usual dev ports (3000, 5173, 8000, 8080, 4200, 5000).
+- The address field takes a path (`/api/health`); back, forward and reload are there. Swipe from the edge to go back.
+- The page stays as it was when you close the screen and open it again.
+
+### Editing files
+
+In **Files**, open a file and tap the pencil. The editor has line numbers, colours for about twenty languages (by the file name), find and replace (the magnifier, or ⌘F), undo, and a row of keys over the keyboard: tab, brackets, quotes, operators, and a key that hides the keyboard. **Save** (⌘S) writes the file on the server or in the workspace. If the file changed since you opened it (the agent edited it, a deploy, another editor), Save asks before overwriting. Closing with unsaved changes asks too.
+
+### Keyboard and iPad
+
+On iPad the menu is a sidebar next to the chat (the button at the top left hides it), and the chat keeps a readable width. With a hardware keyboard, hold ⌘ to see the shortcuts:
+
+| Keys | What |
+| --- | --- |
+| ⌘N, ⌘⇧N | new chat, new topic |
+| ⌘K | chats |
+| ⌘↩, ⌘. | send, stop |
+| ⌘Y, ⌘⇧D | allow, deny the waiting action |
+| ⌘0 | menu or sidebar |
+| ⌘O, ⌘⌥D | Files, Changes |
+| ⌘T, ⌘⇧P | Terminal, Preview |
+| ⌘, | Settings |
 
 ### Connectors (MCP)
 
@@ -123,7 +155,7 @@ If you switch apps mid-run, iOS gives the run about 30 seconds of background tim
 
 ### Settings and saved chats
 
-There are three tabs: **Chat**, **Files** and **Terminal**. Open **Settings** from the gear in the Chats list; **Done** closes the sheet. Files shows a plain list with a local name filter and change dots; tapping a file opens a full-screen numbered viewer. The changed-files capsule opens Changes, with edge-to-edge diffs, toolbar Undo and one Commit & push action.
+Everything opens from the menu: Chats, Files, Changes, Terminal, Preview, Connectors and Settings; **Done** closes a sheet. Files shows a plain list with a local name filter and change dots; tapping a file opens a full-screen numbered viewer. The changed-files capsule opens Changes, with edge-to-edge diffs, toolbar Undo and one Commit & push action.
 
 Gateways show a connection dot, model count and model-discovery time. Settings checks lazily with an eight-second timeout and caches successes and failures for five minutes; demo mode stays offline. Environments show **connected** or **offline**, plus the last successful connection time when known. **Always allowed** lists this chat's rules for the current environment; revoke one or **Revoke all** (including inactive environments' rules).
 
@@ -169,13 +201,21 @@ TermKit/            Swift package
     RemoteFiles.swift   file tools on an SSH host (POSIX sh scripts)
     Context.swift       context budget and /compact
     Anthropic.swift     the Anthropic Messages format
+    Syntax.swift        the editor's colours: comments, strings, keywords, numbers by language
+    ListeningPorts.swift  ports a server listens on, for Preview
   Sources/TermSSH   SSH connection on top of Citadel
+    SSHTerminal.swift     a shell on a pseudo-terminal
+    SSHPortForward.swift  a local port forwarded to the server (ssh -L)
 App/                SwiftUI app
-  RootView.swift        three tabs (Chat, Files, Terminal) and sheets; Settings from Chats
+  RootView.swift        the chat with the menu (a sidebar on iPad), sheets and full-screen tools
   ChatView.swift        chat screen, transcript, folded activity and the plan
+  Drawer.swift          the menu
   FilesView.swift       project/workspace browser and numbered previews
+  FileEditor.swift      the file editor: line numbers, colours, key row, save with a conflict check
   ChangesView.swift     per-chat diffs, undo, SSH commit and push
-  TerminalView.swift    Terminal tab
+  TerminalScreen.swift  the terminal (SwiftTerm)
+  PreviewScreen.swift   the in-app browser over a forwarded port
+  Themed.swift          forms and lists in the app's colours
   Panels.swift          new chat, chats list, environment and folder menus
   Composer.swift        input box, + menu, model and effort menu, chips, approvals
   Connectors.swift      Manage connectors

@@ -402,18 +402,11 @@ extension AppModel {
             return connection
         }
         await dropConnection()
-        guard let secret = secrets.secret(for: host.secretKey), !secret.isEmpty else {
-            throw UserFacingError(message: "no password or key stored for this host. add one in Settings › Environments")
-        }
+        let credentials = try credentials(for: host)
         let note: (String) -> Void = { [weak self] text in
             guard !quiet else { return }
             self?.info(text)
         }
-        let credentials = SSHCredentials(
-            host: host.host, port: host.port, username: host.username,
-            secret: host.auth == .password
-                ? .password(secret)
-                : .privateKey(pem: secret, passphrase: secrets.secret(for: host.passphraseKey)))
         note("connecting to \(host.address)…")
         let new = try await SSHConnection.connect(credentials, label: host.name, trustedHostKey: host.trustedHostKey)
         if host.trustedHostKey == nil, !new.hostKey.isEmpty, let index = hosts.firstIndex(where: { $0.id == host.id }) {
@@ -430,6 +423,32 @@ extension AppModel {
         connection = new
         connectionHostID = host.id
         connectionAddress = host.address
+        return new
+    }
+
+    /// The password or key stored for `host`, ready to connect with.
+    func credentials(for host: SSHHost) throws -> SSHCredentials {
+        guard let secret = secrets.secret(for: host.secretKey), !secret.isEmpty else {
+            throw UserFacingError(message: "no password or key stored for this host. add one in Settings › Environments")
+        }
+        return SSHCredentials(
+            host: host.host, port: host.port, username: host.username,
+            secret: host.auth == .password
+                ? .password(secret)
+                : .privateKey(pem: secret, passphrase: secrets.secret(for: host.passphraseKey)))
+    }
+
+    /// A connection of its own for the terminal or a preview, so switching the chat's environment does not
+    /// close them. The host key is checked, and recorded on first use, as for the agent's connection.
+    func openDedicatedConnection(to host: SSHHost) async throws -> SSHConnection {
+        guard !isDemoMode else { throw UserFacingError(message: "Demo mode never connects to hosts") }
+        let credentials = try credentials(for: host)
+        let trusted = hosts.first(where: { $0.id == host.id })?.trustedHostKey ?? host.trustedHostKey
+        let new = try await SSHConnection.connect(credentials, label: host.name, trustedHostKey: trusted)
+        if trusted == nil, !new.hostKey.isEmpty, let index = hosts.firstIndex(where: { $0.id == host.id }) {
+            hosts[index].trustedHostKey = new.hostKey
+            storage.saveHosts(hosts)
+        }
         return new
     }
 

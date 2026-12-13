@@ -7,6 +7,10 @@ options:
 packages:
   TermKit:
     path: TermKit
+  # The terminal emulator behind the Terminal screen. Pinned: later versions need build plugins.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.10.1
 targets:
   TermAI:
     type: application
@@ -22,13 +26,15 @@ targets:
         product: TermCore
       - package: TermKit
         product: TermSSH
+      - package: SwiftTerm
+        product: SwiftTerm
       # Draws the Live Activity: the Dynamic Island and the Lock Screen.
       - target: TermAIWidgets
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: TermAI
-        CFBundleShortVersionString: "0.10.2"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "5"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -74,7 +80,7 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: TermAI
-        CFBundleShortVersionString: "0.10.2"
+        CFBundleShortVersionString: "0.11.0"
         CFBundleVersion: "5"
         CFBundlePackageType: "XPC!"
         NSExtension:

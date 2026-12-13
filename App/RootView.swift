@@ -5,6 +5,7 @@ import TermCore
 struct RootView: View {
     @Environment(AppModel.self) var model
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.horizontalSizeClass) var sizeClass
 
     static let menuWidth: CGFloat = 308
 
@@ -12,35 +13,23 @@ struct RootView: View {
         @Bindable var model = model
         let palette = model.palette
 
-        ZStack(alignment: .leading) {
-            ChatScreen()
-                .disabled(model.changesBusy)
-            // A strip along the left edge: dragging it to the right opens the menu.
-            Color.clear
-                .frame(width: 20)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 12).onEnded { value in
-                    if value.translation.width > 36 { model.openMenu() }
-                })
-                .accessibilityHidden(true)
-            if model.menuOpen {
-                Color.black.opacity(palette.theme.isDark ? 0.5 : 0.25)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.closeMenu() }
-                    .transition(.opacity)
-                    .accessibilityLabel("Close menu")
-                    .accessibilityAddTraits(.isButton)
+        Group {
+            if sizeClass == .regular {
+                // iPad and wide windows: the menu stays beside the chat, like a sidebar on a computer.
+                HStack(spacing: 0) {
+                    if !model.sidebarCollapsed {
+                        DrawerView()
+                            .frame(width: Self.menuWidth)
+                            .transition(.move(edge: .leading))
+                        Rectangle().fill(palette.faint.opacity(0.2)).frame(width: 0.5).ignoresSafeArea()
+                    }
+                    ChatScreen()
+                        .disabled(model.changesBusy)
+                }
+                .animation(.snappy(duration: 0.25), value: model.sidebarCollapsed)
+            } else {
+                overlayMenu(palette)
             }
-            DrawerView()
-                .frame(width: Self.menuWidth)
-                .offset(x: model.menuOpen ? 0 : -(Self.menuWidth + 60))
-                .gesture(DragGesture(minimumDistance: 16).onEnded { value in
-                    if value.translation.width < -36 { model.closeMenu() }
-                })
-                .allowsHitTesting(model.menuOpen)
-                .accessibilityHidden(!model.menuOpen)
         }
         .safeAreaInset(edge: .bottom) { ChatDeletionBanner() }
         // Dragging the transcript or any list puts the keyboard away.
@@ -50,6 +39,22 @@ struct RootView: View {
         // The automatic appearance follows iOS: the windows are left alone, and this reads what they are in.
         .onChange(of: colorScheme, initial: true) { _, scheme in
             model.systemDark = scheme == .dark
+        }
+        .onChange(of: sizeClass, initial: true) { _, size in
+            model.wideLayout = size == .regular
+            if size == .regular { model.menuOpen = false }
+        }
+        .fullScreenCover(item: $model.cover) { cover in
+            Group {
+                switch cover {
+                case .terminal:
+                    TerminalScreen()
+                case .preview:
+                    PreviewScreen()
+                }
+            }
+            .environment(model)
+            .tint(palette.accent)
         }
         .sheet(item: $model.sheet) { sheet in
             Group {
@@ -80,6 +85,40 @@ struct RootView: View {
             // Solid, in the theme: at the medium height iOS 26 makes a sheet see-through, and the chat
             // under it showed through the list of chats.
             .presentationBackground(palette.background)
+        }
+    }
+
+    /// iPhone: the menu slides in over the chat from the left.
+    private func overlayMenu(_ palette: Palette) -> some View {
+        ZStack(alignment: .leading) {
+            ChatScreen()
+                .disabled(model.changesBusy)
+            // A strip along the left edge: dragging it to the right opens the menu.
+            Color.clear
+                .frame(width: 20)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+                    if value.translation.width > 36 { model.openMenu() }
+                })
+                .accessibilityHidden(true)
+            if model.menuOpen {
+                Color.black.opacity(palette.theme.isDark ? 0.5 : 0.25)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.closeMenu() }
+                    .transition(.opacity)
+                    .accessibilityLabel("Close menu")
+                    .accessibilityAddTraits(.isButton)
+            }
+            DrawerView()
+                .frame(width: Self.menuWidth)
+                .offset(x: model.menuOpen ? 0 : -(Self.menuWidth + 60))
+                .gesture(DragGesture(minimumDistance: 16).onEnded { value in
+                    if value.translation.width < -36 { model.closeMenu() }
+                })
+                .allowsHitTesting(model.menuOpen)
+                .accessibilityHidden(!model.menuOpen)
         }
     }
 }

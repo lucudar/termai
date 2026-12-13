@@ -66,11 +66,21 @@ struct FilesScreen: View {
                     if let path = selectedPath {
                         FilePreviewCard(path: path, text: previewText, message: previewMessage,
                                         loading: previewLoading, palette: palette,
-                            ask: { if let text = previewText { model.askAboutFile(path: path, text: text) } })
+                            ask: { if let text = previewText { model.askAboutFile(path: path, text: text) } },
+                            edit: { if let text = previewText { model.edit(path: path, text: text, context: context) } })
                     }
                 }
         }
         .task(id: model.browserKey) { await load("") }
+        .fullScreenCover(item: Binding(get: { model.editorDocument }, set: { model.editorDocument = $0 }),
+                         onDismiss: {
+            // What was saved shows in the preview underneath.
+            if let path = selectedPath { Task { await preview(path) } }
+        }) { document in
+            FileEditorScreen(document: document)
+                .environment(model)
+                .tint(model.palette.accent)
+        }
     }
 
     @ViewBuilder var listing: some View {
@@ -254,6 +264,7 @@ struct FilePreviewCard: View {
     var loading: Bool
     var palette: Palette
     var ask: () -> Void
+    var edit: () -> Void = {}
     var body: some View {
         Group {
             if loading { ProgressView("Loading file…") }
@@ -265,7 +276,9 @@ struct FilePreviewCard: View {
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button(action: edit) { Label("Edit", systemImage: "pencil") }
+                    .disabled(text == nil)
                 Button(action: ask) { Label("Ask about this file", systemImage: "sparkle") }
                     .disabled(text == nil)
             }

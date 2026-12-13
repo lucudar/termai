@@ -55,6 +55,11 @@ public struct AgentFiles: Sendable {
         return FileSnapshot(exists: true, text: text)
     }
 
+    /// The file editor's Save: writes `text` to `path` in the project or the workspace.
+    public func save(_ path: String, text: String) async throws {
+        try await restore(path, to: FileSnapshot(exists: true, text: text))
+    }
+
     public func restore(_ path: String, to snapshot: FileSnapshot) async throws {
         guard snapshot.isRestorable else { throw ToolError(message: "No undo snapshot for \(path)") }
         if let remote {

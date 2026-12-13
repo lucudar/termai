@@ -79,6 +79,12 @@ extension AppModel {
             shareItem = ShareItem(text: Markdown.export(session))
         case "clear":
             session.transcript.removeAll()
+        case "terminal":
+            openTerminal()
+        case "preview":
+            let trimmed = args.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ":", with: "")
+            if !trimmed.isEmpty, Int(trimmed) == nil { return fail("usage: /preview [port], e.g. /preview 3000") }
+            openPreview(port: Int(trimmed))
         default:
             fail("unknown command: /\(name)")
         }

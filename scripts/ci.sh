@@ -267,6 +267,9 @@ print(next(d["udid"] for k in keys for d in runtimes[k] if d["name"].startswith(
     shoot "$udid" connectors -demoConnectors
     shoot "$udid" files -demoFiles
     shoot "$udid" changes -demoChanges
+    shoot "$udid" terminal -demoTerminal
+    shoot "$udid" preview -demoPreview
+    shoot "$udid" editor -demoEditor
 }
 
 case "${1:-}" in

@@ -44,6 +44,56 @@ struct TermAIApp: App {
                     model.fail(notification.userInfo?["message"] as? String ?? "Could not save credential")
                 }
         }
+        .commands { AppCommands(model: model) }
+    }
+}
+
+/// Shortcuts for a hardware keyboard (iPad, or an iPhone with a keyboard): holding ⌘ lists them.
+struct AppCommands: Commands {
+    let model: AppModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Chat") { model.newChat() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(model.isRunning)
+            Button("Chats") { model.showChats() }
+                .keyboardShortcut("k", modifiers: .command)
+        }
+        CommandMenu("Agent") {
+            Button("Send") { model.submit() }
+                .keyboardShortcut(.return, modifiers: .command)
+            Button("Stop") { model.cancel() }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(!model.isRunning)
+            Button("New Topic") { model.newSession() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(model.isRunning)
+            Divider()
+            Button("Allow") { model.resolveApproval(.allow) }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(model.pendingApproval == nil)
+            Button("Deny") { model.resolveApproval(.deny) }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(model.pendingApproval == nil)
+        }
+        CommandMenu("Go") {
+            Button("Menu") { model.toggleMenu() }
+                .keyboardShortcut("0", modifiers: .command)
+            Button("Files") { model.sheet = .files }
+                .keyboardShortcut("o", modifiers: .command)
+            Button("Changes") { model.sheet = .changes }
+                .keyboardShortcut("d", modifiers: [.command, .option])
+            Button("Terminal") { model.openTerminal() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(model.activeHost == nil)
+            Button("Preview") { model.openPreview() }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(model.activeHost == nil)
+            Button("Connectors") { model.sheet = .connectors }
+            Button("Settings") { model.sheet = .settings }
+                .keyboardShortcut(",", modifiers: .command)
+        }
     }
 }
 

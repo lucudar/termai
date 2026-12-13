@@ -29,6 +29,7 @@ struct Composer: View {
         }
         .animation(.spring(duration: 0.3), value: model.pendingApproval)
         .animation(.spring(duration: 0.25), value: model.composerNotice)
+        .frame(maxWidth: 760)
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)

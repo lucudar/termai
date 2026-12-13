@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+What you would do on a computer next to the agent now works on the phone.
+
+- **Terminal**: a real shell on the SSH environment, on a pseudo-terminal (SwiftTerm), so `vim`, `htop`, `less`, `tmux` and `git add -p` work. Esc, ctrl, tab and the arrows over the keyboard; a hardware keyboard works as is. The shell keeps running when the screen closes, on a connection of its own. `!vim file` and other full-screen commands typed in the chat open it. *Ask the agent about the screen* puts what it shows into the message. In the menu, `/terminal` and ⌘T.
+- **Preview**: a web app running on the server opens in a browser in the app, through a port forwarded over SSH, so a dev server on the server's `localhost` works without opening it to the internet. The port menu lists what the server listens on. In the menu, `/preview [port]` and ⌘⇧P.
+- **Edit files**: the pencil on a file in Files opens an editor with line numbers, colours for about twenty languages, find and replace, undo and a key row (tab, brackets, quotes, operators). Save (⌘S) checks the file did not change on the server since it was opened.
+- **iPad and keyboards**: the menu is a sidebar on iPad, the chat keeps a readable width, and there are shortcuts for a new chat, chats, send, stop, allow and deny, Files, Changes, Terminal, Preview and Settings (hold ⌘ to see them).
+
 ## 0.10.2
 
 - **Bar**: the chat's title and place sit on a firm edge, so the text scrolling under them no longer shows through the two lines.

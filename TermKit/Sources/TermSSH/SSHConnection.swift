@@ -114,7 +114,7 @@ public final class SSHConnection: RemoteShell, @unchecked Sendable {
     public let label: String
     /// The server's host key in OpenSSH format, to be stored and required on later connects.
     public let hostKey: String
-    private let client: SSHClient
+    let client: SSHClient
 
     private init(client: SSHClient, label: String, hostKey: String) {
         self.client = client
