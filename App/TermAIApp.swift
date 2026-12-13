@@ -49,10 +49,11 @@ struct TermAIApp: App {
 }
 
 /// Shortcuts for a hardware keyboard (iPad, or an iPhone with a keyboard): holding ⌘ lists them.
-struct AppCommands: Commands {
+@MainActor
+struct AppCommands: SwiftUI.Commands {
     let model: AppModel
 
-    var body: some Commands {
+    var body: some SwiftUI.Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Chat") { model.newChat() }
                 .keyboardShortcut("n", modifiers: .command)
