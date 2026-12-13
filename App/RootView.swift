@@ -77,6 +77,9 @@ struct RootView: View {
             .environment(model)
             .scrollDismissesKeyboard(.interactively)
             .tint(palette.accent)
+            // Solid, in the theme: at the medium height iOS 26 makes a sheet see-through, and the chat
+            // under it showed through the list of chats.
+            .presentationBackground(palette.background)
         }
     }
 }

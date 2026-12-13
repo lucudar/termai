@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.2
+
+- **Bar**: the chat's title and place sit on a firm edge, so the text scrolling under them no longer shows through the two lines.
+- **Sheets are solid**: Chats at half height no longer lets the chat under it show through the list.
+- **Forms in the app's look**: Settings, the gateway, SSH and connector editors, Connectors, Chats and Open folder put their rows on cards over the theme's page instead of the system's greys. Section titles in Settings read as titles again, not as rows.
+- **Always allowed** rules are compact rows with *Revoke* in one colour; *Revoke all* shows once there are two or more. The version moved under the last card.
+- **Send** is a grey circle until there is something to send; the accent marks only an action that is ready.
+- **Plan**: a finished plan is one quiet line, *Plan done 3/3*, instead of a full accent bar over the answer. The time joins the step count (*4 steps · 0:16*).
+- The open chat stands out in the menu's Recents.
+
 ## 0.10.1
 
 - **New chat and Delete chat**: the pencil in the bar and *New chat* in the menu start a new chat; the one you were in stays under Recents. *Delete chat* is in the title's menu and on a long press of a chat in the menu: the chat goes, a new one starts, and *Undo* brings it back for five seconds. After the open chat is deleted the app also starts with a new chat next time. *New topic* (a fresh context in the same chat) moved to the title's menu, next to *Share chat*; `/new` still does it.

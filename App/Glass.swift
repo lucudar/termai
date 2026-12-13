@@ -50,15 +50,18 @@ extension View {
             .tint(color)
     }
 
-    /// Content fades softly under the bars instead of cutting off (iOS 26).
+    /// The chat under its bar: a firm edge at the top, so the two-line title never sits on the text
+    /// scrolling under it, and a soft fade into the composer at the bottom (iOS 26).
     @ViewBuilder
-    func softScrollEdge() -> some View {
+    func chatScrollEdges() -> some View {
         if #available(iOS 26.0, *) {
-            self.scrollEdgeEffectStyle(.soft, for: .all)
+            self.scrollEdgeEffectStyle(.soft, for: .bottom)
+                .scrollEdgeEffectStyle(.hard, for: .top)
         } else {
             self
         }
     }
+
 }
 
 /// Groups nearby glass shapes so they blend and render together (GlassEffectContainer on iOS 26).

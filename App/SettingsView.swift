@@ -11,7 +11,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 gateways
                 environments
                 alwaysAllowed
@@ -19,19 +19,7 @@ struct SettingsView: View {
                 appearance
                 agent
                 connectors
-                Section {
-                    HStack {
-                        Text("TermAI")
-                        Spacer()
-                        Text(Self.version).foregroundStyle(palette.faint)
-                    }
-                }
-                .listRowBackground(palette.background)
             }
-            .font(palette.font)
-            .foregroundStyle(palette.text)
-            .scrollContentBackground(.hidden)
-            .background(palette.background)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
@@ -63,7 +51,6 @@ struct SettingsView: View {
                 Label("Add gateway", systemImage: "plus").foregroundStyle(palette.accent)
             }
         }
-        .listRowBackground(palette.background)
     }
 
     private var environments: some View {
@@ -83,39 +70,32 @@ struct SettingsView: View {
                 Label("Add SSH environment", systemImage: "plus").foregroundStyle(palette.accent)
             }
         }
-        .listRowBackground(palette.background)
     }
 
     private var alwaysAllowed: some View {
         Section {
             if model.activeApprovalRules.isEmpty {
-                Text("Nothing is always allowed in this chat")
+                Text("Nothing yet")
                     .font(palette.small).foregroundStyle(palette.dim)
             }
             ForEach(model.activeApprovalRules) { rule in
                 HStack(alignment: .center, spacing: 8) {
-                    Text(rule.description).font(palette.monoSmall).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button("Revoke") { model.revokeApprovalRule(id: rule.id) }
-                        .font(palette.small).foregroundStyle(palette.error)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Text(rule.description).font(palette.monoSmall).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Button("Revoke", role: .destructive) { model.revokeApprovalRule(id: rule.id) }
+                        .font(palette.small)
+                        .foregroundStyle(palette.error)
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Revoke " + rule.description)
                 }
             }
-        } header: {
-            HStack {
-                Text("Always allowed")
-                Spacer()
-                if !model.activeApprovalRules.isEmpty {
-                    Button("Revoke all") { model.revokeAllApprovalRules() }
-                        .foregroundStyle(palette.accent)
-                        .frame(minHeight: 44)
-                }
+            if model.activeApprovalRules.count > 1 {
+                Button("Revoke all", role: .destructive) { model.revokeAllApprovalRules() }
+                    .foregroundStyle(palette.error)
             }
-            .textCase(nil)
+        } header: {
+            Text("Always allowed in this chat")
         }
-        .listRowBackground(palette.background)
     }
 
     /// What a running task shows outside the app, and whether it goes on there.
@@ -140,7 +120,6 @@ struct SettingsView: View {
         } footer: {
             Text("The Dynamic Island and the Lock Screen show the step the agent is on and how far the plan is. To keep working in the background TermAI plays silence while a task runs; music and calls are not interrupted.")
         }
-        .listRowBackground(palette.background)
     }
 
     /// Light, dark, or whatever iOS is in, and the text size.
@@ -154,7 +133,7 @@ struct SettingsView: View {
                 }
                 .tint(palette.faint)
             NavigationLink {
-                Form {
+                ThemedForm {
                     HStack {
                         Text("Text size")
                         Spacer()
@@ -174,7 +153,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .listRowBackground(palette.background)
     }
 
     private var textSizeValue: String {
@@ -215,11 +193,10 @@ struct SettingsView: View {
         } footer: {
             Text("With Plan first the agent only reads and searches until it has a plan, then it switches to building. Memory holds what it should know in every topic.")
         }
-        .listRowBackground(palette.background)
     }
 
     private var connectors: some View {
-        Section("Connectors") {
+        Section {
             Button { model.present(.connectors) } label: {
                 HStack {
                     Text("Manage connectors").foregroundStyle(palette.text)
@@ -228,8 +205,14 @@ struct SettingsView: View {
                         .font(palette.small).foregroundStyle(palette.faint)
                 }
             }
+        } header: {
+            Text("Connectors")
+        } footer: {
+            // The version sits on the page, under the last card.
+            Text("TermAI " + Self.version)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 24)
         }
-        .listRowBackground(palette.background)
     }
 
     private static var version: String {
@@ -324,7 +307,7 @@ private struct GatewayEditor: View {
     }
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section {
                 TextField("Name, e.g. openrouter", text: $profile.name)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -543,7 +526,7 @@ struct HostEditor: View {
     }
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section("Server") {
                 TextField("Name, e.g. web1", text: $host.name)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()

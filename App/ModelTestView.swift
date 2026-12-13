@@ -58,7 +58,7 @@ struct ModelTestView: View {
                 }
                 .disabled(matching.isEmpty)
             }
-            .listRowBackground(palette.background)
+            .listRowBackground(palette.card)
             Section {
                 ForEach(ordered, id: \.self) { id in
                     row(id, palette)
@@ -66,7 +66,7 @@ struct ModelTestView: View {
             } footer: {
                 Text("Every model gets one short request, a few at a time. Tap one that answered to make it the default model.")
             }
-            .listRowBackground(palette.background)
+            .listRowBackground(palette.card)
         }
         .font(palette.font)
         .foregroundStyle(palette.text)

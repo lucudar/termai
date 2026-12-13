@@ -321,19 +321,20 @@ private struct SendButton: View {
         Button {
             if stops { model.cancel() } else { send() }
         } label: {
+            // Nothing to send: a quiet grey circle, so the accent only ever marks an action that is ready.
             ZStack {
-                Circle().fill(palette.accent)
+                Circle().fill(stops || ready ? palette.accent : palette.text.opacity(palette.theme.isDark ? 0.14 : 0.10))
                 Image(systemName: stops ? "stop.fill" : "arrow.up")
                     .font(.system(size: stops ? 11 : 15, weight: .bold))
-                    .foregroundStyle(palette.onAccent)
+                    .foregroundStyle(stops || ready ? palette.onAccent : palette.faint)
             }
             .frame(width: 32, height: 32)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: ready)
         }
         .buttonStyle(.plain)
         .disabled(!stops && !ready)
-        .opacity(stops || ready ? 1 : 0.45)
         .accessibilityLabel(stops ? "Stop" : "Send")
 
     }

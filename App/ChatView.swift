@@ -189,7 +189,7 @@ private struct TranscriptView: View {
                 }
                 // Stay pinned to the newest output while it streams, unless the user scrolls up.
                 .defaultScrollAnchor(.bottom)
-                .softScrollEdge()
+                .chatScrollEdges()
                 .scrollDismissesKeyboard(.interactively)
                 // A tap on the transcript puts the keyboard away.
                 .simultaneousGesture(TapGesture().onEnded { Keyboard.hide() })
@@ -339,13 +339,15 @@ private struct ActivityView: View {
                 Image(systemName: group.failures > 0 ? "exclamationmark.circle" : "checkmark.circle")
                     .foregroundStyle(group.failures > 0 ? palette.error : palette.faint)
             }
-            Text(summary).foregroundStyle(palette.dim)
-            if group.live {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(elapsed(at: context.date)).foregroundStyle(palette.faint).monospacedDigit()
+            HStack(spacing: 4) {
+                Text(summary).foregroundStyle(palette.dim)
+                if group.live {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(elapsed(at: context.date)).foregroundStyle(palette.faint).monospacedDigit()
+                    }
+                } else if let duration = completedDuration {
+                    Text("· " + duration).foregroundStyle(palette.faint).monospacedDigit()
                 }
-            } else if let duration = completedDuration {
-                Text("· " + duration).foregroundStyle(palette.faint).monospacedDigit()
             }
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
@@ -469,23 +471,38 @@ struct PlanCard: View {
         let done: Int = steps.filter { $0.status == .completed }.count
         let current: PlanStep? = steps.first(where: { $0.status == .inProgress })
             ?? steps.first(where: { $0.status == .pending }) ?? steps.last
+        // Once every step is done the plan steps back: a quiet line, no accent bar over the answer.
+        let finished: Bool = !steps.isEmpty && done == steps.count
         return VStack(alignment: .leading, spacing: 6) {
             Button { expanded.toggle() } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text(current?.step ?? "Plan").foregroundStyle(palette.text).lineLimit(1)
+                        if finished {
+                            Image(systemName: "checklist.checked").foregroundStyle(palette.faint)
+                            Text("Plan done").foregroundStyle(palette.dim)
+                        } else {
+                            Text(current?.step ?? "Plan").foregroundStyle(palette.text).lineLimit(1)
+                        }
                         Spacer(minLength: 0)
                         Text("\(done)/\(steps.count)").foregroundStyle(palette.faint).monospacedDigit()
-                    }
-                    .font(palette.small)
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(palette.faint.opacity(0.2))
-                            Capsule().fill(palette.accent)
-                                .frame(width: geometry.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
+                        if finished {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(palette.faint)
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
                         }
                     }
-                    .frame(height: 3)
+                    .font(palette.small)
+                    if !finished {
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(palette.faint.opacity(0.2))
+                                Capsule().fill(palette.accent)
+                                    .frame(width: geometry.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
+                            }
+                        }
+                        .frame(height: 3)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())

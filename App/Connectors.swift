@@ -33,7 +33,7 @@ struct ConnectorsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 Section {
                     ForEach(model.connectors) { connector in
                         NavigationLink {
@@ -175,7 +175,7 @@ struct ConnectorEditor: View {
     }
 
     var body: some View {
-        Form {
+        ThemedForm {
             if let about {
                 Section {
                     Text(about).font(.callout).foregroundStyle(.secondary)

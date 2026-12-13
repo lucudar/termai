@@ -196,7 +196,9 @@ struct RecentRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(current ? palette.surface : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // The open chat: a tone the menu's paler background still shows.
+            .background(current ? palette.text.opacity(palette.theme.isDark ? 0.10 : 0.07) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

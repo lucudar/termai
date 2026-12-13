@@ -287,7 +287,7 @@ struct ChatsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 ForEach(sessions) { summary in
                     Button {
                         model.openSession(summary.id)
@@ -422,7 +422,7 @@ struct FolderSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Section {
                     TextField("~/app or /srv/app", text: $path)
                         .textInputAutocapitalization(.never)
