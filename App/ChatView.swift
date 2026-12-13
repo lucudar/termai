@@ -30,6 +30,8 @@ struct ChatScreen: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Composer(inputFocused: $inputFocused)
             }
+            // A message taken back to edit: the keyboard comes up with it.
+            .onChange(of: model.focusComposerTick) { inputFocused = true }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -591,10 +593,12 @@ private struct ItemView: View {
             Text(item.text)
                 .font(palette.message)
                 .foregroundStyle(palette.text)
-                .textSelection(.enabled)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(palette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+                // A long press: change the message and go on from there, send it again, or copy it.
+                .contextMenu { PromptMenu(item: item) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, 44)
         case .assistant:
@@ -625,6 +629,43 @@ private struct ItemView: View {
             }
         case .error:
             Text(item.text).font(palette.small).foregroundStyle(palette.error).textSelection(.enabled)
+        }
+    }
+}
+
+/// The long-press menu of a sent message. Edit goes back to it: what came after leaves the chat and the
+/// model's context, and the words return to the composer. The file changes made since can go with it.
+private struct PromptMenu: View {
+    @Environment(AppModel.self) private var model
+    let item: TranscriptItem
+
+    var body: some View {
+        let plan = model.rewindPlan(for: item.id)
+        if let plan {
+            Button {
+                Task { await model.rewind(to: item.id) }
+            } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+            if !plan.changes.isEmpty {
+                Button(role: .destructive) {
+                    Task { await model.rewind(to: item.id, undoFiles: true) }
+                } label: {
+                    Label("Edit and undo \(plan.changes.count) file change\(plan.changes.count == 1 ? "" : "s")",
+                          systemImage: "arrow.uturn.backward")
+                }
+            }
+        }
+        Button {
+            model.resend(item)
+        } label: {
+            Label("Send again", systemImage: "arrow.clockwise")
+        }
+        .disabled(model.changesBusy)
+        Button {
+            UIPasteboard.general.string = Rewind.promptText(item.text)
+        } label: {
+            Label("Copy", systemImage: "doc.on.doc")
         }
     }
 }

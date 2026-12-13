@@ -70,6 +70,9 @@ struct AppCommands: SwiftUI.Commands {
             Button("New Topic") { model.newSession() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model.isRunning)
+            Button("Edit Last Message") { model.editLastPrompt() }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(model.isRunning)
             Divider()
             Button("Allow") { model.resolveApproval(.allow) }
                 .keyboardShortcut("y", modifiers: .command)

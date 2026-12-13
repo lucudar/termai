@@ -1,106 +1,58 @@
 import SwiftUI
 import TermCore
 
-/// The menu that slides in from the left: a new chat, every chat, the project's files and changes,
-/// connectors, the latest chats, and Settings at the bottom.
+/// The menu that slides in from the left. It reads like a workbench: where the agent works, a new chat,
+/// the tools of a computer (files, terminal, preview, changes) as tiles, the chats by day with a search,
+/// and Settings at the bottom.
 struct DrawerView: View {
     @Environment(AppModel.self) var model
+    @State var query = ""
+    @FocusState var searching: Bool
 
     var body: some View {
         let palette = model.palette
-        let recents = Array(model.recentSessions.prefix(14))
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Spark(color: palette.accent, size: 22)
-                Text("TermAI")
-                    .font(palette.wordmark)
-                    .foregroundStyle(palette.text)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
+            DrawerHeader(palette: palette)
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 10)
+
+            SearchField(query: $query, focused: $searching, palette: palette)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    NewChatRow(palette: palette) {
-                        model.closeMenu()
-                        model.newChat()
-                    }
-                    .disabled(model.isRunning)
-                    DrawerRow(title: "Chats", symbol: "bubble.left.and.bubble.right", palette: palette) {
-                        model.closeMenu()
-                        model.showChats()
-                    }
-                    DrawerRow(title: "Files", symbol: "folder", detail: model.folderName, palette: palette) {
-                        show(.files)
-                    }
-                    // A shell and a browser on the server: what a computer would be used for.
-                    DrawerRow(title: "Terminal", symbol: "apple.terminal",
-                              detail: model.terminalController?.isLive == true ? "running" : model.activeHost?.name,
-                              palette: palette) {
-                        model.openTerminal()
-                    }
-                    .disabled(model.activeHost == nil)
-                    DrawerRow(title: "Preview", symbol: "safari",
-                              detail: model.previewController?.port.map { ":\($0)" },
-                              palette: palette) {
-                        model.openPreview()
-                    }
-                    .disabled(model.activeHost == nil)
-                    if !model.changedFiles.isEmpty {
-                        DrawerRow(title: "Changes", symbol: "plus.forwardslash.minus",
-                                  detail: "\(model.changedFiles.count)", palette: palette) {
-                            show(.changes)
-                        }
-                    }
-                    DrawerRow(title: "Connectors", symbol: "puzzlepiece.extension",
-                              detail: model.connectors.isEmpty ? nil : "\(model.enabledConnectorCount) on",
-                              palette: palette) {
-                        show(.connectors)
-                    }
-
-                    Text("Recents")
-                        .font(palette.small)
-                        .foregroundStyle(palette.faint)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 20)
-                        .padding(.bottom, 4)
-                    if recents.isEmpty {
-                        Text("Earlier chats show up here.")
-                            .font(palette.small)
-                            .foregroundStyle(palette.dim)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                    }
-                    ForEach(recents) { summary in
-                        RecentRow(summary: summary, current: summary.id == model.session.id, palette: palette) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if query.isEmpty {
+                        PlaceCard(palette: palette)
+                            .padding(.bottom, 10)
+                        NewChatButton(palette: palette) {
                             model.closeMenu()
-                            model.openSession(summary.id)
+                            model.newChat()
                         }
                         .disabled(model.isRunning)
-                        // A long press deletes the chat. Deleting the open one starts a new chat.
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                model.deleteChat(summary.id)
-                            } label: {
-                                Label("Delete chat", systemImage: "trash")
-                            }
+                        .padding(.bottom, 12)
+                        ToolGrid(palette: palette)
+                            .padding(.bottom, 4)
+                        DrawerRow(title: "Connectors", symbol: "puzzlepiece.extension",
+                                  detail: model.connectors.isEmpty ? nil : "\(model.enabledConnectorCount) on",
+                                  palette: palette) {
+                            show(.connectors)
                         }
                     }
+                    ChatList(query: query, palette: palette)
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 16)
             }
+            .scrollDismissesKeyboard(.immediately)
 
             Rectangle()
-                .fill(palette.faint.opacity(0.25))
+                .fill(palette.faint.opacity(0.22))
                 .frame(height: 0.5)
-            DrawerRow(title: "Settings", symbol: "gearshape", detail: "\(AppInfo.version)", palette: palette) {
-                show(.settings)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            SettingsRow(palette: palette) { show(.settings) }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
@@ -108,6 +60,9 @@ struct DrawerView: View {
             palette.sidebar
                 .ignoresSafeArea()
                 .shadow(color: Color.black.opacity(palette.theme.isDark ? 0.45 : 0.14), radius: 18, x: 6, y: 0)
+        }
+        .onChange(of: model.menuOpen) { _, open in
+            if !open { query = ""; searching = false }
         }
     }
 
@@ -117,34 +72,341 @@ struct DrawerView: View {
     }
 }
 
-/// The menu's first line: a new chat, with the accent on its symbol.
-struct NewChatRow: View {
+/// The mark and the name, with the light and dark switch on the right.
+private struct DrawerHeader: View {
+    @Environment(AppModel.self) private var model
+    let palette: Palette
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Spark(color: palette.accent, size: 24, active: model.isRunning)
+            Text("TermAI")
+                .font(palette.wordmark)
+                .foregroundStyle(palette.text)
+            Spacer(minLength: 0)
+            Button {
+                model.setAppearance(palette.theme.isDark ? Theme.paper.id : Theme.dusk.id)
+            } label: {
+                Image(systemName: palette.theme.isDark ? "sun.max" : "moon")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(palette.dim)
+                    .frame(width: 40, height: 40)
+                    .background(palette.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(palette.theme.isDark ? "Light appearance" : "Dark appearance")
+        }
+    }
+}
+
+private struct SearchField: View {
+    @Binding var query: String
+    var focused: FocusState<Bool>.Binding
+    let palette: Palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(palette.faint)
+            TextField("Search chats", text: $query)
+                .font(palette.font)
+                .foregroundStyle(palette.text)
+                .focused(focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(palette.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background(palette.surface, in: Capsule())
+    }
+}
+
+/// Where the agent works: the server (or this iPhone), the folder and the model. Tapping it switches.
+private struct PlaceCard: View {
+    @Environment(AppModel.self) private var model
+    let palette: Palette
+
+    var body: some View {
+        Menu {
+            EnvironmentMenuContent()
+            if model.activeHost != nil {
+                Divider()
+                FolderMenuContent()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(palette.accent.opacity(palette.theme.isDark ? 0.22 : 0.13))
+                    Image(systemName: model.activeHost == nil ? "iphone" : "server.rack")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(palette.accent)
+                }
+                .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("WORKING ON")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.8)
+                        .foregroundStyle(palette.faint)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(model.placeAvailable ? palette.success : palette.faint)
+                            .frame(width: 7, height: 7)
+                        Text(model.environmentName)
+                            .font(palette.bold)
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                    }
+                    Text(model.folderName + "  ·  " + model.activeModelShortName)
+                        .font(palette.small)
+                        .foregroundStyle(palette.dim)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.faint)
+            }
+            .padding(12)
+            .background(palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(palette.text.opacity(palette.theme.isDark ? 0.08 : 0.06), lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Working on \(model.placeName), \(model.activeModelShortName). Change")
+    }
+}
+
+/// The one filled button in the menu.
+struct NewChatButton: View {
     @Environment(\.isEnabled) var isEnabled
     let palette: Palette
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(palette.accent)
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(palette.onAccent)
-                }
-                .frame(width: 26, height: 26)
+            HStack(spacing: 10) {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .bold))
                 Text("New chat")
                     .font(palette.bold)
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
                 Spacer(minLength: 0)
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 15, weight: .medium))
+                    .opacity(0.8)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+            .foregroundStyle(palette.onAccent)
+            .padding(.horizontal, 18)
+            .frame(height: 50)
+            .background(palette.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.4)
+        .buttonStyle(PressScale())
+        .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+/// The computer's tools, two by two: big enough to hit with a thumb.
+private struct ToolGrid: View {
+    @Environment(AppModel.self) private var model
+    let palette: Palette
+
+    var body: some View {
+        let hostless = model.activeHost == nil
+        let changes = model.changedFiles.count
+        let terminalLive = model.terminalController?.isLive == true
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ToolTile(title: "Files", symbol: "folder", detail: model.folderName, palette: palette) {
+                show(.files)
+            }
+            ToolTile(title: "Terminal", symbol: "apple.terminal",
+                     detail: hostless ? "Needs a server" : (terminalLive ? "Running" : model.environmentName),
+                     live: terminalLive, palette: palette) {
+                model.openTerminal()
+            }
+            .disabled(hostless)
+            ToolTile(title: "Preview", symbol: "safari",
+                     detail: hostless ? "Needs a server" : (model.previewController?.port.map { "Port \($0)" } ?? "Open a site"),
+                     palette: palette) {
+                model.openPreview()
+            }
+            .disabled(hostless)
+            ToolTile(title: "Changes", symbol: "plus.forwardslash.minus",
+                     detail: changes == 0 ? "Nothing yet" : "\(changes) file\(changes == 1 ? "" : "s")",
+                     badge: changes == 0 ? nil : "\(changes)", palette: palette) {
+                show(.changes)
+            }
+            .disabled(changes == 0)
+        }
+    }
+
+    private func show(_ sheet: AppSheet) {
+        model.closeMenu()
+        model.sheet = sheet
+    }
+}
+
+private struct ToolTile: View {
+    @Environment(\.isEnabled) var isEnabled
+    let title: String
+    let symbol: String
+    let detail: String
+    var live = false
+    var badge: String? = nil
+    let palette: Palette
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(palette.accent.opacity(palette.theme.isDark ? 0.22 : 0.13))
+                        Image(systemName: symbol)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                    }
+                    .frame(width: 36, height: 36)
+                    Spacer(minLength: 0)
+                    if live {
+                        Circle().fill(palette.success).frame(width: 8, height: 8).padding(4)
+                    } else if let badge {
+                        Text(badge)
+                            .font(.system(size: 12, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.onAccent)
+                            .padding(.horizontal, 7)
+                            .frame(minWidth: 22, minHeight: 22)
+                            .background(palette.accent, in: Capsule())
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(palette.bold)
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                    Text(detail)
+                        .font(palette.small)
+                        .foregroundStyle(palette.faint)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(palette.text.opacity(palette.theme.isDark ? 0.08 : 0.06), lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressScale())
+        .opacity(isEnabled ? 1 : 0.45)
+        .accessibilityLabel("\(title), \(detail)")
+    }
+}
+
+/// The chats by day; a search filters them by title. The open one has the accent mark.
+private struct ChatList: View {
+    @Environment(AppModel.self) private var model
+    let query: String
+    let palette: Palette
+
+    var body: some View {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        let all = model.recentSessions
+        let shown = needle.isEmpty ? Array(all.prefix(20)) : all.filter { $0.title.localizedCaseInsensitiveContains(needle) }
+        let groups = Self.grouped(shown)
+        VStack(alignment: .leading, spacing: 2) {
+            if needle.isEmpty {
+                HStack {
+                    Text("Chats")
+                        .font(palette.bold)
+                        .foregroundStyle(palette.text)
+                    Spacer()
+                    Button {
+                        model.closeMenu()
+                        model.showChats()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("All")
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                        }
+                        .font(palette.small)
+                        .foregroundStyle(palette.accent)
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 14)
+            }
+            if shown.isEmpty {
+                Text(needle.isEmpty ? "Earlier chats show up here." : "No chat called “\(needle)”.")
+                    .font(palette.small)
+                    .foregroundStyle(palette.dim)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 10)
+            }
+            ForEach(groups) { group in
+                Text(group.title.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(palette.faint)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
+                ForEach(group.sessions) { summary in
+                    RecentRow(summary: summary, current: summary.id == model.session.id, palette: palette) {
+                        model.closeMenu()
+                        model.openSession(summary.id)
+                    }
+                    .disabled(model.isRunning)
+                    // A long press deletes the chat. Deleting the open one starts a new chat.
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            model.deleteChat(summary.id)
+                        } label: {
+                            Label("Delete chat", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    struct DayGroup: Identifiable {
+        let title: String
+        var sessions: [SessionSummary]
+        var id: String { title }
+    }
+
+    /// Today, Yesterday, This week, Earlier: in that order, empty groups left out.
+    static func grouped(_ sessions: [SessionSummary], now: Date = Date()) -> [DayGroup] {
+        let calendar = Calendar.current
+        let weekAgo = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
+        var buckets = ["Today", "Yesterday", "This week", "Earlier"].map { DayGroup(title: $0, sessions: []) }
+        for session in sessions {
+            let index: Int
+            if calendar.isDateInToday(session.updatedAt) { index = 0 }
+            else if calendar.isDateInYesterday(session.updatedAt) { index = 1 }
+            else if session.updatedAt >= weekAgo { index = 2 }
+            else { index = 3 }
+            buckets[index].sessions.append(session)
+        }
+        return buckets.filter { !$0.sessions.isEmpty }
     }
 }
 
@@ -160,13 +422,12 @@ struct DrawerRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                // Every symbol sits in the same box, in the text colour, so the lines read as one column.
                 Image(systemName: symbol)
                     .font(.system(size: 17))
                     .foregroundStyle(palette.text.opacity(0.78))
-                    .frame(width: 26, height: 26)
+                    .frame(width: 28, height: 28)
                 Text(title)
-                    .font(palette.font)
+                    .font(palette.message)
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -177,9 +438,12 @@ struct DrawerRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.faint.opacity(0.7))
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -187,7 +451,7 @@ struct DrawerRow: View {
     }
 }
 
-/// A chat in the menu: its title and when it was last touched. The open one is marked.
+/// A chat in the menu: its title, and how long ago on the right. The open one is marked with the accent.
 struct RecentRow: View {
     @Environment(\.isEnabled) var isEnabled
     let summary: SessionSummary
@@ -197,24 +461,76 @@ struct RecentRow: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Capsule()
+                    .fill(current ? palette.accent : Color.clear)
+                    .frame(width: 3, height: 20)
                 Text(summary.title)
-                    .font(palette.font)
+                    .font(palette.message)
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
-                Text(summary.updatedAt.formatted(.relative(presentation: .named)))
+                Spacer(minLength: 6)
+                Text(Self.age(summary.updatedAt))
                     .font(palette.small)
+                    .monospacedDigit()
                     .foregroundStyle(palette.faint)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            // The open chat: a tone the menu's paler background still shows.
-            .background(current ? palette.text.opacity(palette.theme.isDark ? 0.10 : 0.07) : Color.clear,
+            .padding(.trailing, 10)
+            .padding(.leading, 4)
+            .frame(minHeight: 46)
+            .background(current ? palette.text.opacity(palette.theme.isDark ? 0.10 : 0.06) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .opacity(isEnabled || current ? 1 : 0.5)
+        .accessibilityLabel(summary.title + (current ? ", open" : ""))
+    }
+
+    /// `now`, `5m`, `3h`, `2d`, then the date.
+    static func age(_ date: Date, now: Date = Date()) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "now" }
+        if seconds < 3600 { return "\(Int(seconds / 60))m" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600))h" }
+        if seconds < 7 * 86_400 { return "\(Int(seconds / 86_400))d" }
+        return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+private struct SettingsRow: View {
+    let palette: Palette
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(palette.text.opacity(0.8))
+                    .frame(width: 36, height: 36)
+                    .background(palette.surface, in: Circle())
+                Text("Settings")
+                    .font(palette.message)
+                    .foregroundStyle(palette.text)
+                Spacer(minLength: 8)
+                Text(AppInfo.version)
+                    .font(palette.small)
+                    .foregroundStyle(palette.faint)
+            }
+            .padding(.horizontal, 4)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A press that gives way a little, for the tiles and the new chat button.
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }
 }

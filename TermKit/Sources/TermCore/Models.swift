@@ -315,15 +315,18 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     public var updatedAt: Date
     public var messages: [ChatMessage]
     public var transcript: [TranscriptItem]
+    /// Where each prompt was sent from, so the chat can go back to it (`Rewind`). Nil in older chats.
+    public var checkpoints: [Checkpoint]?
 
     public init(id: UUID = UUID(), title: String = "new session", createdAt: Date = Date(), updatedAt: Date = Date(),
-                messages: [ChatMessage] = [], transcript: [TranscriptItem] = []) {
+                messages: [ChatMessage] = [], transcript: [TranscriptItem] = [], checkpoints: [Checkpoint]? = nil) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.messages = messages
         self.transcript = transcript
+        self.checkpoints = checkpoints
     }
 
     public var isEmpty: Bool { messages.isEmpty }

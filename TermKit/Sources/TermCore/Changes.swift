@@ -18,10 +18,12 @@ public struct FileChange: Codable, Identifiable, Equatable, Sendable {
     public var path: String
     public var original: FileSnapshot
     public var updated: FileSnapshot
+    /// When the change was made; nil in changes saved before 0.12. Rewinding a chat undoes the ones after.
+    public var date: Date?
     public init(id: UUID = UUID(), sessionID: UUID, turnID: UUID, environment: ChangeEnvironment,
-                path: String, original: FileSnapshot, updated: FileSnapshot) {
+                path: String, original: FileSnapshot, updated: FileSnapshot, date: Date? = nil) {
         self.id = id; self.sessionID = sessionID; self.turnID = turnID; self.environment = environment
-        self.path = path; self.original = original; self.updated = updated
+        self.path = path; self.original = original; self.updated = updated; self.date = date
     }
     public var canUndo: Bool { original.isRestorable && updated.isRestorable }
     public var diff: FileDiff? {
@@ -134,7 +136,7 @@ public struct TrackingTools: ToolRunning {
                 }
             }
             await record(FileChange(sessionID: sessionID, turnID: turnID, environment: environment, path: normalized,
-                                    original: before, updated: after))
+                                    original: before, updated: after, date: Date()))
         }
         return result
     }

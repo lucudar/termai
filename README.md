@@ -20,17 +20,26 @@ The release also has `build-info.txt` (version, Xcode and SDK, and strings check
 
 First launch: tap **Add a gateway** (or open Settings using the gear in Chats) and fill in the base URL and API key. `/setup` does the same step by step in the input line.
 
-### The panels
+### The menu
+
+☰ (or a swipe from the left edge) opens the menu; on iPad it is a sidebar. From the top:
 
 | Where | What |
 | --- | --- |
-| clock (top right) | all saved chats: search titles and messages, Show more for older chats, swipe to delete with a five-second Undo; the pencil in Chats starts a new chat and the gear opens Settings |
-| new chat | empty, with **Add a gateway** until one exists |
-| **+** | add photos or files, open a folder, slash commands, open the terminal, manage connectors |
-| model chip | the models of every gateway, **Effort** (Auto, Low, Medium, High, Extra, Max), refresh the model list |
-| chat header | This iPhone, or an SSH environment and its folder: recent folders, open another, close it, add an environment |
-| agent menu | permissions and context controls; appears for non-default permissions or when context reaches 60%, and also compacts the session |
-| ⌄ (while typing) | puts the keyboard away; tapping or dragging the chat does too |
+| search | filters the chats by title as you type |
+| *Working on* card | where the agent works (This iPhone or an SSH server), the folder and the model; tap it to switch server or folder |
+| **New chat** | a new chat; the one you were in stays in the list |
+| tiles | **Files**, **Terminal**, **Preview** and **Changes**, each with what it holds (folder, *Running*, port, number of files); Terminal and Preview need a server |
+| Connectors | MCP servers the agent can use |
+| Chats | Today, Yesterday, This week and Earlier; long press to delete (with Undo), *All* for every chat |
+| ☀︎ / ☾ | light or dark |
+| Settings | gateways, SSH environments, appearance, text size; the version on the right |
+
+In the chat: **+** adds photos or files, the mode chip says how the agent works (ask, plan, bypass), the model chip picks the model and effort, and the title's menu shares the chat, starts a new topic, deletes the chat and switches the server and folder.
+
+### Editing a sent message
+
+Long press your message: **Edit** takes the chat back to just before it (what came after leaves the chat and the model's context) and puts the words back in the composer. If the agent changed files since, **Edit and undo N file changes** puts those back too, and stops without touching the chat if a file was changed somewhere else. **Undo** over the composer brings the chat back until you send. **Send again** sends the same words at the end; **Copy** copies them. ⌘E edits the last message. Stopping a run before any answer also gives the message back. Messages before a new topic or a compaction cannot be edited: the model no longer has them.
 
 Photos go to the model as images (it needs to be a vision model). PDFs go in as their text and text files up to 400 KB are put into the prompt; other files are copied into the workspace's `Inbox/` folder. Files come through the system document picker as copies, so iCloud Drive and other file providers work. Each file shows as *Reading…* until it is ready, then with its type and size; a line over the input says it was attached, saved to `Inbox/`, or what went wrong.
 

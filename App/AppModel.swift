@@ -139,6 +139,12 @@ final class AppModel {
     var scrollTick = 0
     var recentSessions: [SessionSummary] = []
     var pendingDeletedChats: [UUID: SessionSummary] = [:]
+    /// The prompt to give back if the run is stopped before anything came of it.
+    var returnPromptOnStop: UUID?
+    /// Bumped to put the cursor in the composer.
+    var focusComposerTick = 0
+    /// The chat as it was before the last rewind, for Undo in the banner. Nil once files were undone too.
+    var rewoundFrom: RewoundChat?
     @ObservationIgnored var pendingDeleteTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var recentsTask: Task<Void, Never>?
     var chatsRevision = 0

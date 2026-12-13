@@ -106,6 +106,7 @@ extension AppModel {
         guard !session.messages.isEmpty else { return }
         saveSessionNow()
         session.messages = []
+        session.checkpoints = nil
         revokeAllApprovalRules()
         usageLine = nil
         lastInputTokens = 0
@@ -319,6 +320,7 @@ extension AppModel {
                 let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { throw UserFacingError(message: "the model sent an empty summary; nothing changed") }
                 self.session.messages = Compaction.replacement(summary: trimmed)
+                self.session.checkpoints = nil
                 self.lastInputTokens = 0
                 self.contextHintShown = false
                 let after = ContextBudget.estimate(self.session.messages)

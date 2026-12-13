@@ -39,6 +39,7 @@ extension AppModel {
         }
         if UserDefaults.standard.string(forKey: Self.topicResetKey) == restored.id.uuidString {
             restored.messages = []
+            restored.checkpoints = nil
             if restored.transcript.last?.text != Self.topicMark {
                 restored.transcript.append(TranscriptItem(kind: .info, text: Self.topicMark))
             }

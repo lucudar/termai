@@ -43,6 +43,8 @@ extension AppModel {
             return
         }
         if session.messages.isEmpty { session.title = String((text.isEmpty ? attached.first?.name ?? "attachment" : text).prefix(48)) }
+        // Where this prompt starts, so the chat can go back to it (long press on the prompt, or Stop before an answer).
+        session.checkpoints = (session.checkpoints ?? []) + [Checkpoint(transcriptID: transcriptID, messageCount: session.messages.count)]
         session.messages.append(message)
         saveSessionNow()
         startRun(profile: profile, model: model)
@@ -69,6 +71,8 @@ extension AppModel {
         guard !isDemoMode else { return info("Demo mode is offline") }
         guard !changesBusy else { return }
         changeTurnID = UUID()
+        returnPromptOnStop = nil
+        rewoundFrom = nil
         isRunning = true
         usageLine = nil
         runStart = Date()
@@ -237,6 +241,10 @@ extension AppModel {
         let queued = takeQueued()
         session.messages += inflightMessages
         inflightMessages = []
+        if let prompt = returnPromptOnStop {
+            returnPromptOnStop = nil
+            if queued.isEmpty { returnUnansweredPrompt(prompt) }
+        }
         session.updatedAt = Date()
         saveSessionNow()
         refreshRecents()
@@ -341,6 +349,8 @@ extension AppModel {
 
     func cancel() {
         guard isRunning else { return }
+        // Stopped before anything came back: the prompt returns to the composer, as if it was never sent.
+        returnPromptOnStop = session.transcript.last(where: { $0.kind == .user })?.id
         runTask?.cancel()
         if pendingApproval != nil { resolveApproval(.deny) }
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- **Edit a sent message**: a long press on your message has *Edit*, *Send again* and *Copy*. Edit takes the chat back to just before the message: what came after leaves the chat and the model's context, and the words return to the composer to change and send. When the agent changed files since, *Edit and undo N file changes* puts those files back too (it stops, and leaves the chat alone, if a file was changed elsewhere). *Undo* over the composer brings the chat back until the next send. ⌘E edits the last message.
+- **Stop gives the message back**: stopping before any answer or tool call puts the message back in the composer, as if it had not been sent.
+- **A new menu**: wider (most of the screen on a phone), with larger lines. At the top, a search over the chats and a card with where the agent works (server or this iPhone, folder, model) that switches them. Then a filled *New chat*, and Files, Terminal, Preview and Changes as tiles with what each holds (the folder, *Running*, the port, how many files). Chats are grouped as Today, Yesterday, This week and Earlier, with the age on the right and the open chat marked; *All* opens every chat. The moon or sun in the corner switches light and dark.
+
 ## 0.11.0
 
 What you would do on a computer next to the agent now works on the phone.

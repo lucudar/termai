@@ -22,6 +22,7 @@ struct Composer: View {
                     PlanCard(item: plan, live: true, palette: palette)
                         .padding(.horizontal, 4)
                 }
+                if model.rewoundFrom != nil { RewindPill(palette: palette) }
                 if !model.changedFiles.isEmpty { ChangesPill(palette: palette) }
                 if !model.queuedMessages.isEmpty { QueuedMessageChips(palette: palette) }
                 inputSurface(palette)
@@ -29,6 +30,7 @@ struct Composer: View {
         }
         .animation(.spring(duration: 0.3), value: model.pendingApproval)
         .animation(.spring(duration: 0.25), value: model.composerNotice)
+        .animation(.spring(duration: 0.25), value: model.rewoundFrom == nil)
         .frame(maxWidth: 760)
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -123,6 +125,30 @@ struct Composer: View {
 }
 
 /// Tracked changes for this chat, using the same consolidated diffs as ChangesScreen.
+/// After going back to a message: the chat after it is gone until the next send, and Undo brings it back.
+private struct RewindPill: View {
+    @Environment(AppModel.self) private var model
+    let palette: Palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.uturn.backward").foregroundStyle(palette.accent)
+            Text("Editing an earlier message").foregroundStyle(palette.dim).lineLimit(1)
+            Spacer(minLength: 4)
+            Button("Undo") { model.undoRewind() }
+                .font(palette.small.weight(.semibold))
+                .foregroundStyle(palette.accent)
+                .frame(minWidth: 44, minHeight: 36)
+        }
+        .font(palette.small)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .frame(minHeight: 40)
+        .background(palette.surface, in: Capsule())
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
 private struct ChangesPill: View {
     @Environment(AppModel.self) private var model
     let palette: Palette

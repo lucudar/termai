@@ -7,7 +7,9 @@ struct RootView: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.horizontalSizeClass) var sizeClass
 
-    static let menuWidth: CGFloat = 308
+    static let menuWidth: CGFloat = 340
+    /// On a phone the menu takes most of the screen, leaving a strip of the chat to tap to close it.
+    static func phoneMenuWidth(_ screen: CGFloat) -> CGFloat { min(max(screen * 0.86, 300), 420) }
 
     var body: some View {
         @Bindable var model = model
@@ -90,6 +92,12 @@ struct RootView: View {
 
     /// iPhone: the menu slides in over the chat from the left.
     private func overlayMenu(_ palette: Palette) -> some View {
+        GeometryReader { geometry in
+            overlayMenu(palette, width: Self.phoneMenuWidth(geometry.size.width))
+        }
+    }
+
+    private func overlayMenu(_ palette: Palette, width menuWidth: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             ChatScreen()
                 .disabled(model.changesBusy)
@@ -112,8 +120,8 @@ struct RootView: View {
                     .accessibilityAddTraits(.isButton)
             }
             DrawerView()
-                .frame(width: Self.menuWidth)
-                .offset(x: model.menuOpen ? 0 : -(Self.menuWidth + 60))
+                .frame(width: menuWidth)
+                .offset(x: model.menuOpen ? 0 : -(menuWidth + 60))
                 .gesture(DragGesture(minimumDistance: 16).onEnded { value in
                     if value.translation.width < -36 { model.closeMenu() }
                 })
