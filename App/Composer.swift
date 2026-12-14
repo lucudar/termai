@@ -22,6 +22,12 @@ struct Composer: View {
                     PlanCard(item: plan, live: true, palette: palette)
                         .padding(.horizontal, 4)
                 }
+                if model.showsHome, !model.profiles.isEmpty, model.input.isEmpty, model.attachments.isEmpty,
+                   model.pendingApproval == nil, model.suggestions.isEmpty {
+                    StarterChips(palette: palette)
+                        .padding(.horizontal, -12)
+                        .padding(.bottom, 2)
+                }
                 if model.rewoundFrom != nil { RewindPill(palette: palette) }
                 if !model.changedFiles.isEmpty { ChangesPill(palette: palette) }
                 if !model.queuedMessages.isEmpty { QueuedMessageChips(palette: palette) }
@@ -75,8 +81,13 @@ struct Composer: View {
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.top, 4)
+        .padding(.bottom, 2)
+        // A solid card with a hairline edge and a soft lift, the input's usual look in a chat app.
+        .background(palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(palette.text.opacity(palette.theme.isDark ? 0.10 : 0.09), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(palette.theme.isDark ? 0.30 : 0.06), radius: 12, x: 0, y: 4)
     }
 
     private var inputRow: some View {
@@ -124,7 +135,6 @@ struct Composer: View {
     }
 }
 
-/// Tracked changes for this chat, using the same consolidated diffs as ChangesScreen.
 /// After going back to a message: the chat after it is gone until the next send, and Undo brings it back.
 private struct RewindPill: View {
     @Environment(AppModel.self) private var model
@@ -149,6 +159,7 @@ private struct RewindPill: View {
     }
 }
 
+/// Tracked changes for this chat, using the same consolidated diffs as ChangesScreen.
 private struct ChangesPill: View {
     @Environment(AppModel.self) private var model
     let palette: Palette
@@ -350,12 +361,13 @@ private struct SendButton: View {
         } label: {
             // Nothing to send: a quiet grey circle, so the accent only ever marks an action that is ready.
             ZStack {
-                Circle().fill(stops || ready ? palette.accent : palette.text.opacity(palette.theme.isDark ? 0.14 : 0.10))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(stops || ready ? palette.accent : palette.accent.opacity(palette.theme.isDark ? 0.35 : 0.30))
                 Image(systemName: stops ? "stop.fill" : "arrow.up")
-                    .font(.system(size: stops ? 11 : 15, weight: .bold))
-                    .foregroundStyle(stops || ready ? palette.onAccent : palette.faint)
+                    .font(.system(size: stops ? 12 : 16, weight: .semibold))
+                    .foregroundStyle(palette.onAccent.opacity(stops || ready ? 1 : 0.85))
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 34, height: 34)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.15), value: ready)

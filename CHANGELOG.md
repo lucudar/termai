@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+A redesign in the manner of the chat apps people know.
+
+- **Menu**: back to a plain list, larger: the name, *New chat* in the accent, Chats, Files, Terminal, Preview, Changes and Connectors, then *Recents* as titles, and at the bottom an account line (the gateway's initial in a circle, the gateway and the model) that opens Settings.
+- **Composer**: a solid card with a hairline edge and a soft shadow instead of glass; the send button is a rounded square in the accent, faded until there is something to send. A new chat asks *How can I help you today?*.
+- **First prompts**: chips with a symbol over the composer of a new chat instead of three grey rows under the greeting.
+- **Bar**: solid over the chat, so a message scrolling under the title no longer shows through it.
+- CI: a shot that is still a blank screen after half a minute is reported with a sample of where the app is stuck.
+
 ## 0.12.0
 
 - **Edit a sent message**: a long press on your message has *Edit*, *Send again* and *Copy*. Edit takes the chat back to just before the message: what came after leaves the chat and the model's context, and the words return to the composer to change and send. When the agent changed files since, *Edit and undo N file changes* puts those files back too (it stops, and leaves the chat alone, if a file was changed elsewhere). *Undo* over the composer brings the chat back until the next send. ⌘E edits the last message.

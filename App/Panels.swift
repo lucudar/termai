@@ -16,8 +16,7 @@ struct EmptyChatView: View {
                     if model.profiles.isEmpty {
                         setup(palette)
                     } else {
-                        welcome(palette).padding(.bottom, 28)
-                        starters(palette)
+                        welcome(palette)
                     }
                     if let status = model.homeStatus {
                         Text(status.text)
@@ -133,28 +132,54 @@ struct EmptyChatView: View {
             }
         }
     }
+}
 
-    private func starters(_ palette: Palette) -> some View {
-        VStack(spacing: 8) {
-            ForEach(model.starters, id: \.self) { title in
-                Button {
-                    model.input = title
-                    model.submit()
-                } label: {
-                    Text(title)
-                        .font(palette.small)
-                        .foregroundStyle(palette.dim)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+/// First prompts as chips over the composer of a new chat; one tap sends it.
+struct StarterChips: View {
+    @Environment(AppModel.self) var model
+    let palette: Palette
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(model.starters.enumerated()), id: \.element) { index, title in
+                    Button {
+                        model.input = title
+                        model.submit()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: Self.symbols[index % Self.symbols.count])
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(palette.accent)
+                            Text(title)
+                                .font(palette.small)
+                                .foregroundStyle(palette.text)
+                                .lineLimit(1)
+                        }
                         .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(Rectangle())
+                        .frame(minHeight: 38)
+                        .background(palette.card, in: Capsule())
+                        .overlay(Capsule().strokeBorder(palette.text.opacity(palette.theme.isDark ? 0.10 : 0.09), lineWidth: 0.5))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScale())
                 }
-                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 2)
         }
-        .frame(maxWidth: 420)
+        .scrollClipDisabled()
+    }
+
+    static let symbols = ["lightbulb", "checklist", "hammer"]
+}
+
+/// A press that gives way a little.
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }
 }
 

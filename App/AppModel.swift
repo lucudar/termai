@@ -462,7 +462,7 @@ final class AppModel {
             return "Or tell the agent what to do"
         }
         if isRunning { return "Queue a follow-up" }
-        return showsHome ? "How can I help?" : "Reply…"
+        return showsHome ? "How can I help you today?" : "Reply…"
     }
 
     func update(_ change: (inout AppSettings) -> Void) {

@@ -28,5 +28,6 @@ TermAI is an iOS SwiftUI app (iOS 17, Swift 5 language mode) with its logic in t
 - On a regular width (iPad) `RootView` shows the menu as a sidebar (`sidebarCollapsed`, `wideLayout`, `toggleMenu`). Keyboard shortcuts are `AppCommands` in TermAIApp.swift.
 - Screenshot flags added: `-demoTerminal`, `-demoPreview`, `-demoEditor`.
 - Rewind (0.12): `send` records a `Checkpoint` (transcript row, message count, date) in `Session.checkpoints`; `Rewind` (TermCore, RewindTests) plans and applies going back, and undoes the `FileChange`s dated after it. A new topic, a compaction and the topic reset on launch clear the checkpoints. The app side is `AppModel+Rewind.swift` (long-press `PromptMenu` in ChatView.swift, `RewindPill` over the composer, `returnUnansweredPrompt` after Stop).
-- The menu (0.12, Drawer.swift): search, `PlaceCard`, `NewChatButton`, `ToolGrid` tiles, chats grouped by day, `SettingsRow`. On a phone it is `RootView.phoneMenuWidth` wide (86% of the screen).
+- The menu (0.13, Drawer.swift) is a plain list: `NewChatRow`, `DrawerRow`s, Recents (`RecentRow`) and `AccountRow` (gateway and model, opens Settings), in `Palette.menuItem` (17 pt). On a phone it is `RootView.phoneMenuWidth` wide (86% of the screen). The composer is a solid card (`palette.card`), and a new chat shows `StarterChips` (Panels.swift) over it.
+- `scripts/ci.sh` `blank_shot` finds a shot that is still the launch screen; when one stays blank, `shoot` samples the app's process into the log.
 

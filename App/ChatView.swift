@@ -34,6 +34,9 @@ struct ChatScreen: View {
             .onChange(of: model.focusComposerTick) { inputFocused = true }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            // A solid bar over the chat, so the messages scrolling under it never show through the title.
+            .toolbarBackground(palette.background, for: .navigationBar)
+            .toolbarBackground(model.showsHome ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {

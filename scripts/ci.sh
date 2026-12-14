@@ -220,10 +220,50 @@ shoot() {
         xcrun simctl io "$udid" screenshot "shots/$name.png" > /dev/null 2>&1
         size=0
         if [ -f "shots/$name.png" ]; then size=$(wc -c < "shots/$name.png" | tr -d ' '); fi
-        if [ "$size" -ge 120000 ]; then break; fi
+        if [ "$size" -ge 120000 ] && ! blank_shot "shots/$name.png"; then break; fi
     done
+    # Still the launch screen after half a minute: the app is stuck. Say where, for the log.
+    if blank_shot "shots/$name.png"; then
+        echo "::warning::shot $name is blank; sampling the app"
+        local pid
+        pid=$(pgrep -f "TermAI.app/TermAI" | head -n 1)
+        if [ -n "$pid" ]; then
+            sample "$pid" 3 -file "logs/sample-$name.txt" > /dev/null 2>&1
+            grep -E -m 80 "Thread_|TermAI|SwiftUI|AttributeGraph" "logs/sample-$name.txt" | head -n 80
+        else
+            echo "the app is not running"
+            ls -t ~/Library/Logs/DiagnosticReports 2> /dev/null | grep -i termai | head -n 3
+        fi
+    fi
     xcrun simctl terminate "$udid" "$BUNDLE_ID"
     sleep 3
+}
+
+# A shot that is one flat colour with only the status bar on it: the launch screen, or a hung app.
+blank_shot() {
+    [ -f "$1" ] || return 0
+    python3 - "$1" <<'PY'
+import sys, zlib, struct
+data = open(sys.argv[1], "rb").read()
+# Decode the PNG's rows without third-party modules and count distinct pixels in the middle band.
+pos, chunks, width, height = 8, [], 0, 0
+while pos < len(data):
+    length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+    body = data[pos + 8:pos + 8 + length]
+    if kind == b"IHDR":
+        width, height, depth, colour = struct.unpack(">IIBB", body[:10])
+    elif kind == b"IDAT":
+        chunks.append(body)
+    pos += 12 + length
+raw = zlib.decompress(b"".join(chunks))
+channels = {2: 3, 6: 4}.get(colour, 4)
+stride = width * channels + 1
+seen = set()
+for row in range(height // 12, height - height // 20, 8):
+    line = raw[row * stride + 1:(row + 1) * stride]
+    seen.update(line[i:i + 3] for i in range(0, len(line), channels * 8))
+sys.exit(0 if len(seen) < 4 else 1)
+PY
 }
 
 # Launches the app in demo mode on a simulator so the UI can be reviewed without a device.

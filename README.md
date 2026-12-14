@@ -22,18 +22,7 @@ First launch: tap **Add a gateway** (or open Settings using the gear in Chats) a
 
 ### The menu
 
-☰ (or a swipe from the left edge) opens the menu; on iPad it is a sidebar. From the top:
-
-| Where | What |
-| --- | --- |
-| search | filters the chats by title as you type |
-| *Working on* card | where the agent works (This iPhone or an SSH server), the folder and the model; tap it to switch server or folder |
-| **New chat** | a new chat; the one you were in stays in the list |
-| tiles | **Files**, **Terminal**, **Preview** and **Changes**, each with what it holds (folder, *Running*, port, number of files); Terminal and Preview need a server |
-| Connectors | MCP servers the agent can use |
-| Chats | Today, Yesterday, This week and Earlier; long press to delete (with Undo), *All* for every chat |
-| ☀︎ / ☾ | light or dark |
-| Settings | gateways, SSH environments, appearance, text size; the version on the right |
+☰ (or a swipe from the left edge) opens the menu; on iPad it is a sidebar. From the top: **New chat**; **Chats** (every chat, with search); **Files**, **Terminal**, **Preview** and **Changes** (Terminal and Preview need a server, Changes shows once the agent changed files); **Connectors** (MCP servers); then **Recents**, the latest chats (long press to delete, with Undo). The line at the bottom shows the gateway and the model and opens **Settings**.
 
 In the chat: **+** adds photos or files, the mode chip says how the agent works (ask, plan, bypass), the model chip picks the model and effort, and the title's menu shares the chat, starts a new topic, deletes the chat and switches the server and folder.
 
