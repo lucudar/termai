@@ -58,7 +58,17 @@ final class TerminalController: TerminalViewDelegate {
         view.selectedTextBackgroundColor = UIColor(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255, alpha: 0.35)
         view.keyboardAppearance = .dark
         view.backgroundColor = background
+        view.installColors(ansi.map { hex in
+            SwiftTerm.Color(red: UInt16((hex >> 16) & 0xFF) * 257, green: UInt16((hex >> 8) & 0xFF) * 257,
+                            blue: UInt16(hex & 0xFF) * 257)
+        })
     }
+
+    /// The 16 ANSI colours, warm and bright enough on the charcoal: the stock blue is hard to read on it.
+    static let ansi: [UInt32] = [
+        0x3A3835, 0xE06C5A, 0x8FBF6A, 0xE2B45C, 0x7AA7E0, 0xC99AD8, 0x6FC2BC, 0xD9D5CC,
+        0x6B6760, 0xF08A78, 0xA9D785, 0xF0CA78, 0x9CC0F0, 0xDDB4EA, 0x8FD8D2, 0xF7F5EF,
+    ]
 
     var isLive: Bool { status == .connecting || status == .connected }
 
@@ -239,7 +249,7 @@ struct TerminalScreen: View {
                 ZStack {
                     SwiftUI.Color(uiColor: TerminalController.background).ignoresSafeArea(edges: .bottom)
                     TerminalHostView(controller: controller)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 10)
                     if case .ended(let message) = controller.status {
                         ended(controller, message: message, palette: palette)
                     }

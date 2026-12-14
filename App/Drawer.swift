@@ -203,9 +203,6 @@ struct NewChatButton: View {
                 Text("New chat")
                     .font(palette.bold)
                 Spacer(minLength: 0)
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 15, weight: .medium))
-                    .opacity(0.8)
             }
             .foregroundStyle(palette.onAccent)
             .padding(.horizontal, 18)
@@ -270,30 +267,32 @@ private struct ToolTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(palette.accent.opacity(palette.theme.isDark ? 0.22 : 0.13))
-                        Image(systemName: symbol)
+            HStack(spacing: 10) {
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(palette.accent.opacity(palette.theme.isDark ? 0.22 : 0.13))
+                        .frame(width: 36, height: 36)
+                        .overlay(Image(systemName: symbol)
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(palette.accent)
-                    }
-                    .frame(width: 36, height: 36)
-                    Spacer(minLength: 0)
+                            .foregroundStyle(palette.accent))
                     if live {
-                        Circle().fill(palette.success).frame(width: 8, height: 8).padding(4)
+                        Circle().fill(palette.success)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(palette.card, lineWidth: 2))
+                            .offset(x: 3, y: -3)
                     } else if let badge {
                         Text(badge)
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(palette.onAccent)
-                            .padding(.horizontal, 7)
-                            .frame(minWidth: 22, minHeight: 22)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 18, minHeight: 18)
                             .background(palette.accent, in: Capsule())
+                            .overlay(Capsule().stroke(palette.card, lineWidth: 2))
+                            .offset(x: 7, y: -7)
                     }
                 }
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(palette.bold)
                         .foregroundStyle(palette.text)
@@ -304,9 +303,11 @@ private struct ToolTile: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 60)
             .background(palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(palette.text.opacity(palette.theme.isDark ? 0.08 : 0.06), lineWidth: 0.5))
